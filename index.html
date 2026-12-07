@@ -1193,7 +1193,7 @@ service cloud.firestore {
     <!-- ==================== JAVASCRIPT LOGIC (REAL-TIME MODULE) ==================== -->
     <script type="module">
         import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
-        import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
         import { getFirestore, doc, getDoc, setDoc, updateDoc, onSnapshot, runTransaction, deleteField } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
 
         // ==========================================
@@ -1244,6 +1244,7 @@ service cloud.firestore {
         const ROUND_SECONDS = 30;
         const LS_HOST_CLASSES_KEY = 'draftpick_cloud_classes_v3';
         const LS_PLAYER_SESSION_KEY = 'draftpick_player_session_v1';
+        const SS_HOST_VIEW_KEY = 'draftpick_host_view_v1';
 
         const TEAM_ACCENTS = [
             'bg-cyan-500 text-slate-950',
@@ -1319,9 +1320,15 @@ service cloud.firestore {
                 auth = getAuth(app);
                 db = getFirestore(app);
 
+                onAuthStateChanged(auth, (user) => {
+                    if (user) {
+                        currentUser = user;
+                    }
+                });
+
                 if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
                     await signInWithCustomToken(auth, __initial_auth_token);
-                } else {
+                } else if (!auth.currentUser) {
                     await signInAnonymously(auth);
                 }
 
@@ -1336,11 +1343,27 @@ service cloud.firestore {
                 document.getElementById('host-uid-display').textContent = `ID Sesi: ${uidText}`;
                 document.getElementById('leader-uid-display').textContent = `ID Sesi Perangkat: ${uidText}`;
 
-                await loadHostClassesFromCloud();
                 if (appState.userRole === 'projector') {
                     await tryAutoJoinProjectorSession();
-                } else {
+                } else if (appState.userRole === 'leader') {
                     await tryAutoJoinLeaderSession();
+                } else {
+                    await loadHostClassesFromCloud();
+                    const activeCls = getActiveClass();
+                    if (activeCls.draftActive && activeCls.roomCode) {
+                        const ok = await fetchAndSubscribeHostRoom(activeCls.roomCode);
+                        if (ok) {
+                            const savedView = loadHostViewModeSession();
+                            if (savedView === 'auction' || savedView === 'projector') {
+                                appState.viewMode = savedView;
+                            }
+                            renderAll();
+                        } else if (activeCls._roomNotFoundOnServer && activeCls.teams.length === 0) {
+                            activeCls.draftActive = false;
+                            await saveHostClassesToCloud();
+                            renderAll();
+                        }
+                    }
                 }
             } catch (err) {
                 console.error('Realtime init error:', err);
@@ -1451,7 +1474,31 @@ service cloud.firestore {
             }, 0);
         }
 
+        function saveHostViewModeSession(mode) {
+            try {
+                if (typeof sessionStorage !== 'undefined') {
+                    sessionStorage.setItem(SS_HOST_VIEW_KEY, mode);
+                }
+            } catch (e) {}
+        }
+
+        function loadHostViewModeSession() {
+            try {
+                return typeof sessionStorage !== 'undefined' ? sessionStorage.getItem(SS_HOST_VIEW_KEY) : null;
+            } catch (e) {
+                return null;
+            }
+        }
+
+        function setHostViewMode(mode) {
+            appState.viewMode = mode;
+            saveHostViewModeSession(mode);
+        }
+
         function applyRoomSnapshotToClass(cls, data) {
+            if (data.draftActive !== undefined || data.roomCode) {
+                cls.draftActive = data.draftActive ?? true;
+            }
             cls.teams = data.teams || cls.teams;
             cls.phasePools = data.phasePools || cls.phasePools;
             cls.currentPhaseIndex = data.currentPhaseIndex ?? cls.currentPhaseIndex;
@@ -1472,20 +1519,32 @@ service cloud.firestore {
 
         async function fetchAndSubscribeHostRoom(roomCode) {
             if (!roomCode) return false;
+            const cls = getActiveClass();
+            cls._roomNotFoundOnServer = false;
             if (!isRealtimeReady || !currentUser || !db) {
-                return getActiveClass().teams.length > 0;
+                return cls.teams.length > 0;
             }
             try {
+                const snap = await getDoc(getRoomDocRef(roomCode));
+                if (!snap.exists()) {
+                    cls._roomNotFoundOnServer = true;
+                    return false;
+                }
                 const data = snap.data();
-                const cls = getActiveClass();
                 if (cls.roomCode === roomCode) {
+                    const isColdLoad = cls.teams.length === 0 && appState.lastShownSoldId === null;
                     applyRoomSnapshotToClass(cls, data);
-                    appState.lastShownSoldId = data.lastSoldBanner?.id ?? null;
+                    if (isColdLoad) {
+                        appState.lastShownSoldId = data.lastSoldBanner?.id ?? null;
+                    } else if (cls.lastSoldBanner && appState.lastShownSoldId !== cls.lastSoldBanner.id) {
+                        showSoldOverlay(cls.lastSoldBanner);
+                    }
                 }
                 subscribeHostToRoom(roomCode);
                 return true;
             } catch (e) {
                 console.error('Gagal mengambil room aktif:', e);
+                cls._roomNotFoundOnServer = false;
                 return false;
             }
         }
@@ -1537,6 +1596,7 @@ service cloud.firestore {
                 },
                 (err) => {
                     console.error('Host room listener error:', err);
+                    setTimeout(() => ensureRealtimeSessionAndSync(true), 2500);
                 }
             );
         }
@@ -1776,7 +1836,7 @@ service cloud.firestore {
                 hostRoomUnsub = null;
             }
             if (!cls.draftActive && appState.viewMode === 'auction') {
-                appState.viewMode = 'setup';
+                setHostViewMode('setup');
             }
             renderAll();
         }
@@ -1791,9 +1851,9 @@ service cloud.firestore {
                 if (cls.roomCode && isRealtimeReady) {
                     await fetchAndSubscribeHostRoom(cls.roomCode);
                 }
-                appState.viewMode = 'auction';
+                setHostViewMode('auction');
             } else {
-                appState.viewMode = 'setup';
+                setHostViewMode('setup');
             }
             renderAll();
         }
@@ -1913,7 +1973,7 @@ service cloud.firestore {
                 `Seluruh daftar nama, pilihan ketua, dan draft berjalan di ${cls.name} akan dikembalikan ke awal.`,
                 () => {
                     appState.classes[cls.id] = createEmptyClassData(cls.id, cls.id === 1 ? DEFAULT_CLASS_1_NAMES : []);
-                    appState.viewMode = 'setup';
+                    setHostViewMode('setup');
                     if (hostRoomUnsub) {
                         hostRoomUnsub();
                         hostRoomUnsub = null;
@@ -2094,14 +2154,19 @@ service cloud.firestore {
             if (cls.roomCode && isRealtimeReady) {
                 const ok = await fetchAndSubscribeHostRoom(cls.roomCode);
                 if (!ok && cls.teams.length === 0) {
-                    showToast(`Room ${cls.roomCode} sudah tidak ada di cloud. Silakan buat room baru.`, 'warning');
-                    cls.draftActive = false;
-                    await saveHostClassesToCloud();
-                    renderSetup();
+                    if (cls._roomNotFoundOnServer) {
+                        showToast(`Room ${cls.roomCode} sudah tidak ada di cloud. Silakan buat room baru.`, 'warning');
+                        cls.draftActive = false;
+                        setHostViewMode('setup');
+                        await saveHostClassesToCloud();
+                        renderSetup();
+                    } else {
+                        showToast(`Gagal memuat room ${cls.roomCode}. Periksa koneksi internet lalu klik Lanjutkan lagi.`, 'error');
+                    }
                     return;
                 }
             }
-            appState.viewMode = 'auction';
+            setHostViewMode('auction');
             renderAll();
         }
 
@@ -2174,7 +2239,7 @@ service cloud.firestore {
                 cls.history = [];
                 cls.draftActive = true;
 
-                appState.viewMode = 'auction';
+                setHostViewMode('auction');
 
                 if (isRealtimeReady && currentUser && db) {
                     try {
@@ -2182,6 +2247,7 @@ service cloud.firestore {
                             roomCode: cls.roomCode,
                             className: cls.name,
                             hostUid: currentUser.uid,
+                            draftActive: true,
                             startingCoins: cls.startingCoins,
                             allNamesCount: cls.allNames.length,
                             baseRoleQuotas: cls.baseRoleQuotas,
@@ -2278,12 +2344,12 @@ service cloud.firestore {
                 showToast('Buka Arena Draft terlebih dahulu!', 'info');
                 return;
             }
-            appState.viewMode = 'projector';
+            setHostViewMode('projector');
             renderAll();
         }
 
         function exitProjectorMode() {
-            appState.viewMode = 'auction';
+            setHostViewMode('auction');
             renderAll();
         }
 
@@ -3785,7 +3851,7 @@ service cloud.firestore {
                             ? appState.player.roomData
                             : null;
 
-                if (!src || !src.draftActive || src.activeQuiz) return;
+                if (!src || src.draftActive === false || src.activeQuiz) return;
 
                 const targetRoomCode = role === 'host'
                     ? cls.roomCode
@@ -3987,6 +4053,7 @@ service cloud.firestore {
                 },
                 (err) => {
                     console.error('Leader listener error:', err);
+                    setTimeout(() => ensureRealtimeSessionAndSync(true), 2500);
                 }
             );
         }
@@ -5109,7 +5176,10 @@ service cloud.firestore {
                         renderProjectorView();
                     }
                 },
-                (err) => console.error('Projector listener error:', err)
+                (err) => {
+                    console.error('Projector listener error:', err);
+                    setTimeout(() => ensureRealtimeSessionAndSync(true), 2500);
+                }
             );
         }
 
@@ -5503,6 +5573,79 @@ service cloud.firestore {
             playerTogglePick, playerPlaceBid, playerPlaceCustomBid,
             openResultsModal, copyResultsText, downloadResultsCSV,
             openModal, closeModal
+        });
+
+        let sessionSyncInFlight = false;
+        async function ensureRealtimeSessionAndSync(forceResub = false) {
+            if (sessionSyncInFlight || !isRealtimeReady || !db) return;
+            sessionSyncInFlight = true;
+            try {
+                if (auth && !auth.currentUser) {
+                    if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                        await signInWithCustomToken(auth, __initial_auth_token);
+                    } else {
+                        await signInAnonymously(auth);
+                    }
+                    currentUser = auth.currentUser;
+                }
+                if (!currentUser) return;
+
+                if (appState.userRole === 'host') {
+                    const cls = getActiveClass();
+                    if (cls.draftActive && cls.roomCode) {
+                        if (forceResub || !hostRoomUnsub || cls.teams.length === 0) {
+                            await fetchAndSubscribeHostRoom(cls.roomCode);
+                        } else {
+                            const snap = await getDoc(getRoomDocRef(cls.roomCode));
+                            if (snap.exists()) {
+                                applyRoomSnapshotToClass(cls, snap.data());
+                            }
+                        }
+                        renderAll();
+                    }
+                } else if (appState.userRole === 'leader' && appState.player.roomCode) {
+                    const code = appState.player.roomCode;
+                    const snap = await getDoc(getRoomDocRef(code));
+                    if (snap.exists()) {
+                        appState.player.roomData = snap.data();
+                        if (appState.player.roomData.lastSoldBanner) {
+                            showSoldOverlay(appState.player.roomData.lastSoldBanner);
+                        }
+                        if (forceResub || !leaderRoomUnsub) {
+                            subscribeLeaderToRoom(code);
+                        }
+                        renderLeaderView();
+                    }
+                } else if (appState.userRole === 'projector' && appState.projector.roomCode) {
+                    const code = appState.projector.roomCode;
+                    const snap = await getDoc(getRoomDocRef(code));
+                    if (snap.exists()) {
+                        appState.projector.roomData = snap.data();
+                        if (appState.projector.roomData.lastSoldBanner) {
+                            showSoldOverlay(appState.projector.roomData.lastSoldBanner);
+                        }
+                        if (forceResub || !projectorRoomUnsub) {
+                            subscribeProjectorToRoom(code);
+                        }
+                        renderProjectorView();
+                    }
+                }
+            } catch (err) {
+                console.warn('Session re-sync warning:', err);
+            } finally {
+                sessionSyncInFlight = false;
+            }
+        }
+
+        document.addEventListener('visibilitychange', () => {
+            if (document.visibilityState === 'visible') {
+                renderSyncedTimersUI();
+                ensureRealtimeSessionAndSync(true);
+            }
+        });
+
+        window.addEventListener('online', () => {
+            ensureRealtimeSessionAndSync(true);
         });
 
         window.onload = async function () {
