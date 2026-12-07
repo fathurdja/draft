@@ -1,0 +1,2917 @@
+<!DOCTYPE html>
+<html lang="id" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Draft Pick Auction - Real-Time Pembagian Kelompok</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Tone.js untuk efek suara sintesis (tanpa URL eksternal) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+    <!-- Google Fonts: Inter & JetBrains Mono -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@600;700;800&display=swap" rel="stylesheet">
+
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                        mono: ['JetBrains Mono', 'monospace'],
+                    }
+                }
+            }
+        }
+    </script>
+
+    <style>
+        body {
+            background-color: #0b0f19;
+            color: #f1f5f9;
+            font-family: 'Inter', sans-serif;
+            overflow-x: hidden;
+        }
+
+        /* Custom Scrollbar */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #111827;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #334155;
+            border-radius: 9999px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #475569;
+        }
+
+        .spotlight-card {
+            background: radial-gradient(circle at top center, rgba(245, 158, 11, 0.16), rgba(15, 23, 42, 0.96) 65%);
+            box-shadow: 0 0 40px -10px rgba(245, 158, 11, 0.25);
+        }
+
+        .coin-glow {
+            text-shadow: 0 0 14px rgba(250, 204, 21, 0.45);
+        }
+
+        @keyframes popIn {
+            0% { transform: scale(0.94); opacity: 0; }
+            100% { transform: scale(1); opacity: 1; }
+        }
+        .animate-pop {
+            animation: popIn 0.22s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+
+        @keyframes pulseBid {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.08); }
+            100% { transform: scale(1); }
+        }
+        .animate-bid-pulse {
+            animation: pulseBid 0.25s ease-out;
+        }
+
+        .btn-game {
+            transition: all 0.15s ease;
+        }
+        .btn-game:active:not(:disabled) {
+            transform: translateY(2px) scale(0.98);
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col selection:bg-cyan-500/30 selection:text-cyan-200">
+
+    <!-- ==================== HEADER / NAVBAR ==================== -->
+    <header class="sticky top-0 z-30 bg-slate-900/95 backdrop-blur-md border-b border-slate-800 px-3 sm:px-4 py-3">
+        <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-2.5">
+            <!-- Brand -->
+            <div class="flex items-center gap-2.5">
+                <div class="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-gradient-to-br from-cyan-500 to-indigo-600 flex items-center justify-center shadow-lg shadow-cyan-500/20 text-lg sm:text-xl font-black text-white">
+                    ⚡
+                </div>
+                <div>
+                    <div class="flex items-center gap-2">
+                        <h1 class="text-sm sm:text-lg font-extrabold tracking-tight text-white leading-tight">
+                            TECH DRAFT <span class="text-cyan-400">AUCTION</span>
+                        </h1>
+                        <span id="rt-status-badge" class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-800 text-slate-400 border border-slate-700">
+                            ⏳ Menghubungkan...
+                        </span>
+                    </div>
+                    <p class="text-[11px] text-slate-400">Real-Time Draft Pick & Sistem Bid</p>
+                </div>
+            </div>
+
+            <!-- Role Mode Switcher (Host vs Ketua Tim) -->
+            <div class="flex items-center bg-slate-800/90 p-1 rounded-xl border border-slate-700/80">
+                <button onclick="switchUserRole('host')" id="btn-role-host" class="px-3 py-1.5 rounded-lg text-xs font-extrabold transition-all">
+                    🎓 Host (Dosen)
+                </button>
+                <button onclick="switchUserRole('leader')" id="btn-role-leader" class="px-3 py-1.5 rounded-lg text-xs font-extrabold transition-all">
+                    👑 Ketua Tim
+                </button>
+            </div>
+
+            <!-- Class Switcher (Hanya untuk Host) -->
+            <div id="host-class-switcher" class="flex items-center bg-slate-800/80 p-1 rounded-xl border border-slate-700/70">
+                <button onclick="switchClass(1)" id="tab-class-1" class="px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all">Kelas 1</button>
+                <button onclick="switchClass(2)" id="tab-class-2" class="px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all">Kelas 2</button>
+                <button onclick="switchClass(3)" id="tab-class-3" class="px-2.5 py-1.5 rounded-lg text-xs font-bold transition-all">Kelas 3</button>
+            </div>
+
+            <!-- Global Controls -->
+            <div class="flex items-center gap-1.5">
+                <button onclick="toggleSound()" id="btn-sound" title="Suara Efek" class="btn-game px-2.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-slate-200 flex items-center gap-1">
+                    <span id="sound-icon">🔊</span>
+                    <span class="hidden sm:inline" id="sound-label">SFX</span>
+                </button>
+                <button onclick="openResultsModal()" id="btn-nav-results" class="hidden btn-game px-2.5 py-2 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-300 text-xs font-bold flex items-center gap-1">
+                    <span>🏆</span> <span class="hidden sm:inline">Hasil</span>
+                </button>
+                <button onclick="toggleViewMode()" id="btn-nav-mode" class="btn-game px-2.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-xs font-semibold text-slate-200">
+                    ⚙️ Setup
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- ==================== MAIN CONTAINER ==================== -->
+    <main class="flex-1 max-w-7xl w-full mx-auto p-3 sm:p-6">
+
+        <!-- ==================== VIEW A: HOST SETUP & MANAJEMEN KELAS ==================== -->
+        <section id="view-setup" class="space-y-5 animate-pop">
+            <!-- Top Info & Live Dynamic Math Banner -->
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-4">
+                <div class="lg:col-span-7 bg-slate-900/90 border border-slate-800 rounded-2xl p-5 flex flex-col justify-between gap-3">
+                    <div>
+                        <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+                            <span class="px-2.5 py-1 rounded-full bg-cyan-500/15 text-cyan-300 text-xs font-bold border border-cyan-500/30" id="setup-class-badge">KELAS 1</span>
+                            <div class="flex items-center gap-3">
+                                <span class="text-[11px] text-slate-400 font-mono hidden sm:inline" id="host-uid-display">ID: -</span>
+                                <button onclick="confirmResetClass()" class="text-xs text-rose-400 hover:text-rose-300 font-semibold underline underline-offset-2">Reset Kelas Ini</button>
+                            </div>
+                        </div>
+                        <h2 class="text-xl sm:text-2xl font-extrabold text-white mb-1">Persiapan Kelas Fleksibel & Real-Time</h2>
+                        <p class="text-xs sm:text-sm text-slate-400 leading-relaxed">
+                            1. Tempel daftar mahasiswa kelas ini (berapapun jumlahnya: 15, 24, 30, 35, dll).<br>
+                            2. Pilih <strong class="text-amber-300">Ketua Tim (👑)</strong> secara manual, paste, atau gunakan saran jumlah ketua optimal.<br>
+                            3. Klik <strong class="text-cyan-300">Mulai Draft Real-Time</strong> untuk mendapatkan <strong>Kode Room</strong> yang bisa diakses tiap Ketua Tim dari HP mereka!
+                        </p>
+                    </div>
+                </div>
+
+                <!-- Dynamic Math Summary Card -->
+                <div class="lg:col-span-5 bg-gradient-to-br from-slate-900 to-indigo-950/60 border border-indigo-500/30 rounded-2xl p-5 flex flex-col justify-between gap-3">
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs font-bold uppercase tracking-wider text-indigo-300">Komposisi Tim Otomatis</span>
+                        <div class="flex items-center gap-1.5 bg-slate-900/80 px-2.5 py-1 rounded-lg border border-slate-700">
+                            <span class="text-xs text-slate-400">Modal Koin:</span>
+                            <input type="number" id="input-starting-coins" value="200" min="10" step="10" onchange="updateStartingCoins(this.value)" class="w-16 bg-transparent text-amber-400 font-mono font-bold text-sm text-right focus:outline-none">
+                        </div>
+                    </div>
+                    <div class="grid grid-cols-3 gap-2 text-center">
+                        <div class="bg-slate-900/70 rounded-xl p-2 border border-slate-800">
+                            <div class="text-lg font-black text-white font-mono" id="stat-total-students">0</div>
+                            <div class="text-[11px] text-slate-400">Total Mhs</div>
+                        </div>
+                        <div class="bg-slate-900/70 rounded-xl p-2 border border-amber-500/20">
+                            <div class="text-lg font-black text-amber-400 font-mono" id="stat-total-leaders">0</div>
+                            <div class="text-[11px] text-amber-300/80">Ketua Tim</div>
+                        </div>
+                        <div class="bg-slate-900/70 rounded-xl p-2 border border-cyan-500/20">
+                            <div class="text-lg font-black text-cyan-400 font-mono" id="stat-total-pool">0</div>
+                            <div class="text-[11px] text-cyan-300/80">Draft Pool</div>
+                        </div>
+                    </div>
+                    <div id="stat-breakdown" class="text-xs text-slate-300 bg-slate-900/80 rounded-xl p-2.5 border border-slate-800 leading-relaxed">
+                        Pilih minimal 2 ketua tim untuk melihat pembagian slot otomatis.
+                    </div>
+                </div>
+            </div>
+
+            <!-- Main Setup Grid -->
+            <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+                <!-- Left: Input Semua Nama -->
+                <div class="lg:col-span-5 bg-slate-900/90 border border-slate-800 rounded-2xl p-5 flex flex-col">
+                    <div class="flex items-center justify-between gap-2 mb-3">
+                        <label for="textarea-names" class="text-sm font-bold text-white flex items-center gap-1.5">
+                            <span>📝</span> Daftar Mahasiswa <span class="text-xs font-normal text-slate-400">(1/baris)</span>
+                        </label>
+                        <button onclick="openPasteLeadersModal()" class="text-xs px-2.5 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 font-semibold transition">
+                            👑 Paste Ketua
+                        </button>
+                    </div>
+                    <textarea id="textarea-names" rows="13" oninput="handleNamesInput()" placeholder="Tempel seluruh daftar nama mahasiswa di kelas ini (berapapun jumlahnya), satu nama per baris..." class="w-full flex-1 bg-slate-950 border border-slate-700/80 focus:border-cyan-500 rounded-xl p-3.5 text-sm text-slate-100 placeholder-slate-600 focus:outline-none resize-none leading-relaxed font-medium"></textarea>
+                    <div class="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-400">
+                        <span id="names-count-hint">0 nama terdeteksi</span>
+                        <div class="flex gap-2">
+                            <button onclick="loadDefaultClass1()" id="btn-load-sample" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700">Muat 35 Nama Awal</button>
+                            <button onclick="clearNames()" class="px-2.5 py-1 rounded-lg bg-slate-800 hover:bg-rose-900/40 text-slate-400 hover:text-rose-300 border border-slate-700">Kosongkan</button>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Right: Pilih Ketua Tim & Atur Tim Ekstra -->
+                <div class="lg:col-span-7 bg-slate-900/90 border border-slate-800 rounded-2xl p-5 flex flex-col">
+                    <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                        <div>
+                            <h3 class="text-sm font-bold text-white flex items-center gap-1.5">
+                                <span>👑</span> Pilih Ketua Tim
+                            </h3>
+                            <p class="text-xs text-slate-400" id="optimal-leader-hint">Klik nama di bawah untuk menjadikannya Ketua Tim.</p>
+                        </div>
+                        <div class="flex flex-wrap items-center gap-1.5">
+                            <button onclick="autoPickLeaders()" id="btn-auto-leaders" class="btn-game px-3 py-1.5 rounded-lg bg-indigo-600/20 hover:bg-indigo-600/30 text-indigo-300 border border-indigo-500/30 text-xs font-bold">
+                                🎲 Acak Ketua Optimal
+                            </button>
+                            <button onclick="clearAllLeaders()" class="btn-game px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-700 text-xs font-semibold">
+                                Hapus Pilihan
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Search Filter -->
+                    <div class="mb-3">
+                        <input type="text" id="setup-search" oninput="renderLeaderSelector()" placeholder="Cari nama mahasiswa..." class="w-full bg-slate-950 border border-slate-800 focus:border-cyan-500 rounded-xl px-3.5 py-2 text-sm text-white placeholder-slate-500 focus:outline-none">
+                    </div>
+
+                    <!-- Clickable Name Chips -->
+                    <div id="leader-selector-grid" class="flex-1 max-h-[310px] overflow-y-auto grid grid-cols-1 sm:grid-cols-2 gap-2 pr-1">
+                        <!-- Rendered via JS -->
+                    </div>
+
+                    <!-- Extra Slot Selector (Otomatis muncul jika jumlah tidak habis dibagi rata) -->
+                    <div id="extra-slot-section" class="hidden mt-4 pt-3 border-t border-slate-800">
+                        <div class="flex flex-wrap items-center justify-between gap-1 mb-2">
+                            <span class="text-xs font-bold text-emerald-400 flex items-center gap-1.5">
+                                <span>✨</span> <span id="extra-slot-title">Tim Ekstra (+1 Anggota / +1 DevOps):</span>
+                                <span id="extra-slot-counter" class="px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-mono">0/0</span>
+                            </span>
+                            <span class="text-[11px] text-slate-400">Klik nama ketua untuk menukar slot ekstra</span>
+                        </div>
+                        <div id="extra-slot-chips" class="flex flex-wrap gap-1.5">
+                            <!-- Rendered via JS -->
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Role Quota Preview & Start Button -->
+            <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-5 flex flex-col lg:flex-row items-center justify-between gap-4">
+                <div class="space-y-1.5 w-full lg:w-auto">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <span class="text-xs font-bold uppercase tracking-wider text-slate-400">Total Kuota Role (Termasuk Ketua):</span>
+                        <span class="px-2.5 py-1 rounded-xl bg-sky-500/15 border border-sky-500/30 text-sky-300 text-xs font-bold">
+                            🌐 Net: <strong id="quota-network" class="font-mono">0</strong>
+                        </span>
+                        <span class="px-2.5 py-1 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 text-xs font-bold">
+                            ⚙️ DevOps: <strong id="quota-devops" class="font-mono">0</strong>
+                        </span>
+                        <span class="px-2.5 py-1 rounded-xl bg-orange-500/15 border border-orange-500/30 text-orange-300 text-xs font-bold">
+                            🧪 QA: <strong id="quota-qa" class="font-mono">0</strong>
+                        </span>
+                    </div>
+                    <div class="text-xs text-slate-400" id="pool-distribution-preview">
+                        Distribusi Draft Pool (Non-Ketua) akan dihitung otomatis sesuai jumlah mahasiswa.
+                    </div>
+                </div>
+
+                <div class="flex flex-wrap items-center gap-2.5 w-full lg:w-auto">
+                    <button onclick="resumeExistingDraft()" id="btn-resume-draft" class="hidden flex-1 lg:flex-none btn-game px-5 py-3.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-cyan-500/40 text-cyan-300 font-bold text-sm">
+                        ▶️ Lanjutkan Room Aktif
+                    </button>
+                    <button onclick="startNewDraft()" id="btn-start-draft" class="flex-1 lg:flex-none btn-game px-7 py-3.5 rounded-xl bg-gradient-to-r from-cyan-500 to-indigo-600 hover:from-cyan-400 hover:to-indigo-500 text-white font-extrabold text-sm sm:text-base shadow-lg shadow-cyan-500/25 flex items-center justify-center gap-2">
+                        <span>🚀</span> <span>Mulai Draft Real-Time!</span>
+                    </button>
+                </div>
+            </div>
+        </section>
+
+        <!-- ==================== VIEW B: ARENA HOST (MODERATOR REAL-TIME) ==================== -->
+        <section id="view-auction" class="hidden space-y-5 animate-pop">
+            <!-- Top Bar: Room Code Banner + Phase Stepper -->
+            <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 space-y-3">
+                <div class="flex flex-wrap items-center justify-between gap-3">
+                    <div class="flex flex-wrap items-center gap-2.5">
+                        <span class="px-2.5 py-1 rounded-lg bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 text-xs font-extrabold" id="auction-class-label">KELAS 1</span>
+
+                        <!-- Live Room Code Badge -->
+                        <div class="flex items-center gap-2 bg-indigo-950/80 border border-indigo-500/40 px-3 py-1 rounded-xl">
+                            <span class="text-[11px] font-bold text-indigo-300">KODE ROOM:</span>
+                            <span id="host-room-code" class="font-mono font-black text-sm sm:text-base text-white tracking-wider">----</span>
+                            <button onclick="copyRoomCode()" class="px-2 py-0.5 rounded-md bg-indigo-500/30 hover:bg-indigo-500/50 text-indigo-200 text-[11px] font-bold transition">
+                                📋 Salin
+                            </button>
+                        </div>
+
+                        <span class="text-xs sm:text-sm font-semibold text-slate-300">
+                            Terbagi: <strong id="total-drafted-count" class="font-mono text-white">0</strong> / <span id="total-draftable-count" class="font-mono text-slate-400">0</span>
+                        </span>
+                    </div>
+
+                    <div class="flex items-center gap-2">
+                        <button onclick="undoLastAction()" id="btn-undo" disabled class="btn-game px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 disabled:opacity-40 disabled:cursor-not-allowed border border-slate-700 text-xs font-bold text-slate-200 flex items-center gap-1">
+                            <span>↩️</span> Undo
+                        </button>
+                        <button onclick="openResultsModal()" class="btn-game px-3 py-1.5 rounded-lg bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-300 text-xs font-bold flex items-center gap-1">
+                            <span>🏆</span> Hasil & Ekspor
+                        </button>
+                    </div>
+                </div>
+
+                <!-- 3-Phase Role Stepper -->
+                <div class="grid grid-cols-3 gap-2 pt-2 border-t border-slate-800/80">
+                    <div id="step-NETWORK" class="rounded-xl p-2.5 border text-center transition-all">
+                        <div class="text-xs sm:text-sm font-extrabold">1. 🌐 Network</div>
+                        <div class="text-[11px] font-mono opacity-80" id="step-count-NETWORK">0 tersisa</div>
+                    </div>
+                    <div id="step-DEVOPS" class="rounded-xl p-2.5 border text-center transition-all">
+                        <div class="text-xs sm:text-sm font-extrabold">2. ⚙️ DevOps</div>
+                        <div class="text-[11px] font-mono opacity-80" id="step-count-DEVOPS">0 tersisa</div>
+                    </div>
+                    <div id="step-QA" class="rounded-xl p-2.5 border text-center transition-all">
+                        <div class="text-xs sm:text-sm font-extrabold">3. 🧪 Testing/QA</div>
+                        <div class="text-[11px] font-mono opacity-80" id="step-count-QA">0 tersisa</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Main Arena Grid -->
+            <div class="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+
+                <!-- LEFT / MAIN STAGE (7 cols on XL) -->
+                <div class="xl:col-span-7 space-y-4">
+
+                    <!-- ===== SUB-VIEW 1: TAHAP PEMILIHAN KETUA TIM (PICK MODE) ===== -->
+                    <div id="stage-pick-mode" class="bg-slate-900/90 border border-slate-800 rounded-3xl p-5 space-y-4">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                                <div class="flex items-center gap-2">
+                                    <span id="pick-phase-badge" class="px-2.5 py-1 rounded-full text-xs font-extrabold border">🌐 NETWORK ENGINEER</span>
+                                    <span class="text-xs text-emerald-400 font-bold animate-pulse" id="pick-live-hint">● Live Menunggu Pilihan Ketua</span>
+                                </div>
+                                <h2 class="text-lg sm:text-xl font-black text-white mt-1.5">Pilihan Kandidat oleh Ketua Tim</h2>
+                                <p class="text-xs text-slate-400">
+                                    Ketua Tim bisa memilih langsung dari HP mereka menggunakan <strong>Kode Room</strong>, atau Host bisa klik Tim lalu klik Kandidat di bawah.
+                                </p>
+                            </div>
+                        </div>
+
+                        <!-- Active Team Selector Strip (Host Override + Live Status) -->
+                        <div id="pick-team-selector-wrap" class="bg-slate-950/80 border border-slate-800 rounded-2xl p-3">
+                            <div class="flex items-center justify-between gap-2 mb-2">
+                                <span class="text-xs font-bold text-cyan-300" id="active-picking-label">🎯 Kontrol Host (Opsional):</span>
+                                <button onclick="clearRoundPicks()" class="text-[11px] text-slate-400 hover:text-rose-300 font-semibold underline">Reset Pilihan Ronde</button>
+                            </div>
+                            <div id="pick-team-chips" class="flex flex-wrap gap-1.5">
+                                <!-- Rendered via JS -->
+                            </div>
+                        </div>
+
+                        <!-- Candidates Grid -->
+                        <div id="pick-candidates-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                            <!-- Rendered via JS -->
+                        </div>
+
+                        <!-- Phase Complete Banner -->
+                        <div id="phase-complete-banner" class="hidden text-center py-8 px-4 bg-slate-950/70 border border-emerald-500/30 rounded-2xl space-y-3">
+                            <div class="text-4xl" id="phase-complete-icon">🎉</div>
+                            <h3 class="text-xl font-black text-white" id="phase-complete-title">Fase Selesai!</h3>
+                            <p class="text-sm text-slate-400" id="phase-complete-desc">Semua kandidat pada role ini sudah mendapatkan tim.</p>
+                            <button onclick="advanceToNextPhase()" id="btn-next-phase" class="btn-game px-6 py-3 rounded-xl bg-gradient-to-r from-cyan-500 to-indigo-600 hover:from-cyan-400 hover:to-indigo-500 text-white font-extrabold text-sm shadow-lg">
+                                ➡️ Lanjut ke Fase Berikutnya
+                            </button>
+                        </div>
+
+                        <!-- Process Round Picks Button -->
+                        <div id="pick-actions-bar" class="pt-2 border-t border-slate-800 flex flex-col sm:flex-row items-center justify-between gap-3">
+                            <div class="text-xs text-slate-300" id="pick-summary-text">
+                                Belum ada ketua tim yang memilih pada ronde ini.
+                            </div>
+                            <button onclick="processRoundPicks()" id="btn-process-picks" disabled class="w-full sm:w-auto btn-game px-6 py-3 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 disabled:from-slate-800 disabled:to-slate-800 disabled:text-slate-500 disabled:cursor-not-allowed text-white font-black text-sm shadow-lg flex items-center justify-center gap-2">
+                                <span>⚡</span> <span>Proses Pilihan Ronde Ini</span>
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- ===== SUB-VIEW 2: PANGGUNG LELANG REBUTAN (BID WAR MODE) ===== -->
+                    <div id="stage-auction-mode" class="hidden spotlight-card border border-amber-500/40 rounded-3xl p-5 sm:p-6 space-y-4 animate-pop">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <div class="flex items-center gap-2">
+                                <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-rose-500/20 border border-rose-500/40 text-xs font-black text-rose-300">
+                                    <span class="w-2 h-2 rounded-full bg-rose-400 animate-pulse"></span>
+                                    ⚔️ LELANG REBUTAN LIVE
+                                </span>
+                                <span id="auction-queue-badge" class="text-xs font-mono font-bold text-amber-300 bg-slate-900/90 px-2.5 py-1 rounded-full border border-slate-700">1 / 1</span>
+                            </div>
+
+                            <!-- Timer Controls -->
+                            <div class="flex items-center gap-1.5 bg-slate-950/80 border border-slate-800 rounded-xl px-2.5 py-1">
+                                <span class="text-xs text-slate-400">⏱️</span>
+                                <span id="timer-display" class="font-mono font-extrabold text-base text-white w-7 text-center">15</span>
+                                <button onclick="toggleTimer()" id="btn-timer-toggle" class="px-2 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[11px] font-bold text-cyan-300">Start</button>
+                                <button onclick="resetTimer(15)" class="px-1.5 py-0.5 rounded bg-slate-800 hover:bg-slate-700 text-[11px] text-slate-400" title="Reset 15 detik">↺</button>
+                            </div>
+                        </div>
+
+                        <!-- Active Contested Candidate -->
+                        <div class="text-center py-2">
+                            <div id="candidate-avatar" class="w-20 h-20 mx-auto mb-3 rounded-2xl bg-gradient-to-br from-amber-500 via-orange-600 to-rose-600 flex items-center justify-center text-3xl font-black text-white shadow-xl shadow-amber-500/25 border-2 border-amber-300/50">
+                                ?
+                            </div>
+                            <div class="mb-1">
+                                <span id="auction-role-badge" class="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold border">🌐 Network Engineer</span>
+                            </div>
+                            <h2 id="candidate-name" class="text-2xl sm:text-3xl font-black text-white tracking-tight leading-snug">
+                                Nama Kandidat
+                            </h2>
+                            <p id="candidate-subtitle" class="text-xs sm:text-sm text-amber-200/80 mt-0.5">
+                                Diperebutkan oleh beberapa Ketua Tim!
+                            </p>
+                        </div>
+
+                        <!-- Current Highest Bid Box -->
+                        <div class="bg-slate-950/90 border border-slate-800 rounded-2xl p-4 flex items-center justify-between gap-2">
+                            <div>
+                                <div class="text-[11px] font-bold uppercase tracking-wider text-slate-400">Bid Tertinggi Saat Ini</div>
+                                <div id="highest-bidder-label" class="text-sm sm:text-base font-extrabold text-slate-300 mt-0.5">
+                                    Belum ada penawar
+                                </div>
+                            </div>
+                            <div class="text-right">
+                                <div class="flex items-center justify-end gap-1.5">
+                                    <span class="text-xl">🪙</span>
+                                    <span id="current-bid-amount" class="font-mono text-3xl sm:text-4xl font-black text-amber-400 coin-glow">0</span>
+                                </div>
+                                <div class="text-[11px] text-slate-500 font-semibold">KOIN</div>
+                            </div>
+                        </div>
+
+                        <!-- Bid Increment Selector -->
+                        <div>
+                            <div class="flex items-center justify-between text-xs text-slate-400 mb-2">
+                                <span class="font-semibold">Kenaikan Bid Cepat (Host):</span>
+                                <span class="text-amber-300 font-semibold">Ketua tim juga bisa bid langsung dari HP!</span>
+                            </div>
+                            <div class="grid grid-cols-4 gap-2">
+                                <button onclick="setBidIncrement(5)" id="inc-5" class="btn-game py-2 rounded-xl border text-xs sm:text-sm font-mono font-bold">+5</button>
+                                <button onclick="setBidIncrement(10)" id="inc-10" class="btn-game py-2 rounded-xl border text-xs sm:text-sm font-mono font-bold">+10</button>
+                                <button onclick="setBidIncrement(20)" id="inc-20" class="btn-game py-2 rounded-xl border text-xs sm:text-sm font-mono font-bold">+20</button>
+                                <button onclick="setBidIncrement(50)" id="inc-50" class="btn-game py-2 rounded-xl border text-xs sm:text-sm font-mono font-bold">+50</button>
+                            </div>
+                        </div>
+
+                        <!-- Contending Teams Quick Bid Cards -->
+                        <div class="space-y-2">
+                            <div class="text-xs font-bold uppercase tracking-wider text-amber-300">⚔️ Tim yang Memperebutkan:</div>
+                            <div id="contending-teams-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                <!-- Rendered via JS -->
+                            </div>
+                        </div>
+
+                        <!-- Manual Bid Bar -->
+                        <div class="flex gap-2">
+                            <select id="manual-bid-team" class="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-3 py-2.5 text-xs sm:text-sm text-white font-semibold focus:outline-none focus:border-amber-500">
+                                <option value="">-- Pilih Tim Manual --</option>
+                            </select>
+                            <input type="number" id="manual-bid-value" placeholder="Koin" min="0" step="5" class="w-24 bg-slate-950 border border-slate-700 rounded-xl px-3 py-2.5 text-sm font-mono font-bold text-amber-400 focus:outline-none focus:border-amber-500">
+                            <button onclick="placeManualBid()" class="btn-game px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-extrabold text-xs sm:text-sm">
+                                BID
+                            </button>
+                        </div>
+
+                        <!-- SOLD Button -->
+                        <button onclick="finalizeAuctionSold()" id="btn-sold" disabled class="w-full btn-game py-3.5 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-400 hover:to-teal-500 disabled:from-slate-800 disabled:to-slate-800 disabled:text-slate-500 disabled:cursor-not-allowed text-white font-black text-base shadow-lg shadow-emerald-500/20 flex items-center justify-center gap-2">
+                            <span>🔨</span> <span id="btn-sold-label">SAH! SOLD KE PENAWAR TERTINGGI</span>
+                        </button>
+                    </div>
+
+                    <!-- Live Activity Log -->
+                    <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-4">
+                        <h3 class="text-xs font-bold uppercase tracking-wider text-slate-400 mb-2.5 flex items-center gap-1.5">
+                            <span>📜</span> Riwayat Draft & Lelang Live
+                        </h3>
+                        <div id="auction-log" class="space-y-1.5 max-h-40 overflow-y-auto text-xs">
+                            <div class="text-slate-500 italic">Belum ada aktivitas.</div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- RIGHT: TEAMS DASHBOARD (5 cols on XL) -->
+                <div class="xl:col-span-5 space-y-3">
+                    <div class="flex flex-wrap items-center justify-between gap-2 px-1">
+                        <h3 class="text-sm font-extrabold text-white flex items-center gap-2">
+                            <span>🛡️</span> Papan Tim & Sisa Koin
+                        </h3>
+                        <div class="flex items-center gap-2 text-[11px] font-semibold">
+                            <span class="text-sky-400">● Net</span>
+                            <span class="text-emerald-400">● DevOps</span>
+                            <span class="text-orange-400">● QA</span>
+                        </div>
+                    </div>
+
+                    <div id="teams-grid" class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-1 gap-3 max-h-[820px] overflow-y-auto pr-1">
+                        <!-- Team Cards rendered via JS -->
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ==================== VIEW C: MODE KETUA TIM (PLAYER REAL-TIME) ==================== -->
+        <section id="view-leader" class="hidden space-y-5 animate-pop max-w-2xl mx-auto">
+
+            <!-- STEP 1: JOIN ROOM FORM -->
+            <div id="leader-join-card" class="bg-slate-900/95 border border-slate-800 rounded-3xl p-6 sm:p-8 text-center space-y-5 shadow-2xl">
+                <div class="w-16 h-16 mx-auto rounded-2xl bg-gradient-to-br from-amber-400 to-orange-600 flex items-center justify-center text-3xl shadow-lg shadow-amber-500/20">
+                    👑
+                </div>
+                <div>
+                    <h2 class="text-2xl font-black text-white">Masuk sebagai Ketua Tim</h2>
+                    <p class="text-sm text-slate-400 mt-1">
+                        Masukkan <strong class="text-cyan-300">Kode Room</strong> dari Dosen/Host untuk memilih anggota kelompok dan ikut lelang secara <em>real-time</em>.
+                    </p>
+                </div>
+
+                <div class="max-w-xs mx-auto space-y-3">
+                    <input type="text" id="input-join-code" placeholder="Contoh: DRAFT-1234" class="w-full bg-slate-950 border-2 border-slate-700 focus:border-cyan-400 rounded-2xl px-4 py-3.5 text-center font-mono text-lg font-black uppercase tracking-widest text-white placeholder-slate-600 focus:outline-none">
+                    <button onclick="joinRoomAsLeader()" id="btn-join-room" class="w-full btn-game py-3.5 rounded-2xl bg-gradient-to-r from-cyan-500 to-indigo-600 hover:from-cyan-400 hover:to-indigo-500 text-white font-black text-base shadow-lg shadow-cyan-500/25">
+                        🚀 Gabung ke Room
+                    </button>
+                </div>
+
+                <div class="text-[11px] text-slate-500 font-mono pt-2 border-t border-slate-800/70" id="leader-uid-display">
+                    Sesi Perangkat: -
+                </div>
+            </div>
+
+            <!-- STEP 2: PILIH NAMA KETUA TIM -->
+            <div id="leader-claim-card" class="hidden bg-slate-900/95 border border-slate-800 rounded-3xl p-6 space-y-4 shadow-2xl">
+                <div class="flex items-center justify-between gap-2">
+                    <div>
+                        <span class="px-2.5 py-0.5 rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 text-xs font-mono font-bold" id="claim-room-badge">ROOM</span>
+                        <h2 class="text-xl font-black text-white mt-1">Pilih Nama Anda (Ketua Tim)</h2>
+                        <p class="text-xs text-slate-400">Klik nama Anda di bawah ini untuk masuk ke kontrol tim.</p>
+                    </div>
+                    <button onclick="leaveLeaderRoom()" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-xs font-bold text-slate-300">Keluar</button>
+                </div>
+                <div id="claim-teams-list" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <!-- Rendered via JS -->
+                </div>
+            </div>
+
+            <!-- STEP 3: LIVE PLAYER ARENA (KETUA TIM) -->
+            <div id="leader-arena" class="hidden space-y-4">
+                <!-- My Team Status Header -->
+                <div class="bg-gradient-to-br from-slate-900 to-indigo-950/70 border border-indigo-500/40 rounded-3xl p-4 sm:p-5 space-y-3">
+                    <div class="flex items-start justify-between gap-2">
+                        <div>
+                            <div class="flex items-center gap-2">
+                                <span id="player-team-badge" class="px-2.5 py-0.5 rounded-lg bg-amber-500/20 text-amber-300 border border-amber-500/30 text-xs font-black">TIM 1</span>
+                                <span id="player-room-code" class="text-xs font-mono text-indigo-300">ROOM</span>
+                            </div>
+                            <h2 id="player-leader-name" class="text-lg sm:text-xl font-black text-white mt-1">👑 Nama Ketua</h2>
+                        </div>
+                        <div class="text-right">
+                            <div class="text-[10px] font-bold uppercase text-slate-400">Sisa Koin Anda</div>
+                            <div class="font-mono text-2xl sm:text-3xl font-black text-amber-400 coin-glow flex items-center justify-end gap-1">
+                                <span class="text-lg">🪙</span><span id="player-coins">200</span>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- My Current Roster Chips -->
+                    <div id="player-roster-pills" class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                        <!-- Rendered via JS -->
+                    </div>
+
+                    <div class="flex items-center justify-between pt-2 border-t border-slate-800/80 text-xs">
+                        <span id="player-phase-indicator" class="font-bold text-cyan-300">Fase 1: Network Engineer</span>
+                        <button onclick="leaveLeaderRoom()" class="text-rose-400 hover:text-rose-300 font-semibold underline">Ganti Tim / Keluar</button>
+                    </div>
+                </div>
+
+                <!-- PLAYER PICK MODE -->
+                <div id="player-pick-panel" class="bg-slate-900/90 border border-slate-800 rounded-3xl p-4 sm:p-5 space-y-3">
+                    <div class="flex items-center justify-between gap-2">
+                        <div>
+                            <h3 class="text-base sm:text-lg font-black text-white" id="player-pick-title">Pilih Kandidat Incaran Anda</h3>
+                            <p class="text-xs text-slate-400" id="player-pick-subtitle">Tap nama kandidat di bawah. Jika tidak ada saingan, Anda dapat GRATIS (0 koin)!</p>
+                        </div>
+                    </div>
+
+                    <div id="player-pick-status-banner" class="hidden rounded-2xl p-3 text-xs font-bold border"></div>
+
+                    <div id="player-candidates-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                        <!-- Rendered via JS -->
+                    </div>
+                </div>
+
+                <!-- PLAYER BID WAR MODE -->
+                <div id="player-auction-panel" class="hidden spotlight-card border border-amber-500/40 rounded-3xl p-5 space-y-4">
+                    <div class="text-center">
+                        <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-rose-500/20 border border-rose-500/40 text-xs font-black text-rose-300 mb-2">
+                            <span class="w-2 h-2 rounded-full bg-rose-400 animate-pulse"></span> ⚔️ LELANG REBUTAN BERLANGSUNG
+                        </span>
+                        <h3 id="player-auction-cand" class="text-2xl font-black text-white">Nama Kandidat</h3>
+                        <p id="player-auction-role" class="text-xs font-bold text-cyan-300 mt-0.5">🌐 Network Engineer</p>
+                    </div>
+
+                    <!-- Highest Bid Display -->
+                    <div class="bg-slate-950/90 border border-slate-800 rounded-2xl p-4 flex items-center justify-between">
+                        <div>
+                            <div class="text-[11px] text-slate-400 font-bold uppercase">Penawar Tertinggi</div>
+                            <div id="player-highest-bidder" class="text-sm font-extrabold text-amber-300 mt-0.5">Belum ada</div>
+                        </div>
+                        <div class="text-right">
+                            <div class="font-mono text-3xl font-black text-amber-400 coin-glow">🪙 <span id="player-current-bid">0</span></div>
+                        </div>
+                    </div>
+
+                    <!-- Contender Controls (Only visible if MY team is contending) -->
+                    <div id="player-bid-controls" class="space-y-3">
+                        <div class="text-xs text-center font-bold text-amber-200" id="player-bid-turn-msg">
+                            Tekan tombol di bawah untuk menaikkan bid Anda!
+                        </div>
+                        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                            <button onclick="playerPlaceBid(5)" id="pbid-5" class="btn-game py-3 rounded-xl bg-cyan-500 hover:bg-cyan-400 disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 font-mono font-black text-sm shadow-md">+5 🪙</button>
+                            <button onclick="playerPlaceBid(10)" id="pbid-10" class="btn-game py-3 rounded-xl bg-cyan-500 hover:bg-cyan-400 disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 font-mono font-black text-sm shadow-md">+10 🪙</button>
+                            <button onclick="playerPlaceBid(20)" id="pbid-20" class="btn-game py-3 rounded-xl bg-amber-400 hover:bg-amber-300 disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 font-mono font-black text-sm shadow-md">+20 🪙</button>
+                            <button onclick="playerPlaceBid(50)" id="pbid-50" class="btn-game py-3 rounded-xl bg-orange-500 hover:bg-orange-400 disabled:bg-slate-800 disabled:text-slate-500 text-white font-mono font-black text-sm shadow-md">+50 🪙</button>
+                        </div>
+                        <div class="flex gap-2">
+                            <input type="number" id="player-custom-bid" placeholder="Nominal custom..." min="0" step="5" class="flex-1 bg-slate-950 border border-slate-700 rounded-xl px-3.5 py-2.5 text-sm font-mono font-bold text-amber-400 focus:outline-none focus:border-amber-400">
+                            <button onclick="playerPlaceCustomBid()" id="pbid-custom" class="btn-game px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:bg-slate-800 disabled:text-slate-500 text-slate-950 font-black text-sm">
+                                BID
+                            </button>
+                        </div>
+                    </div>
+
+                    <!-- Spectator Notice (If MY team is NOT in this bid war) -->
+                    <div id="player-spectator-notice" class="hidden text-center py-4 px-3 rounded-2xl bg-slate-950/70 border border-slate-800 text-xs sm:text-sm text-slate-300">
+                        🍿 Tim Anda tidak terlibat dalam rebutan ini. Saksikan tim lain adu koin, lalu tunggu ronde berikutnya!
+                    </div>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <!-- ==================== MODAL: PASTE DAFTAR KETUA ==================== -->
+    <div id="modal-paste-leaders" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-slate-900 border border-amber-500/40 rounded-3xl max-w-md w-full p-6 shadow-2xl animate-pop">
+            <h3 class="text-lg font-extrabold text-white mb-1 flex items-center gap-2">
+                <span>👑</span> Tempel Daftar Ketua Tim
+            </h3>
+            <p class="text-xs text-slate-400 mb-3">
+                Tempel nama-nama Ketua Tim (1 nama per baris). Sistem otomatis mencocokkannya dengan daftar mahasiswa Anda (atau menambahkannya jika belum ada).
+            </p>
+            <textarea id="textarea-paste-leaders" rows="8" placeholder="Nama Ketua 1&#10;Nama Ketua 2&#10;..." class="w-full bg-slate-950 border border-slate-700 focus:border-amber-500 rounded-xl p-3 text-sm text-white focus:outline-none mb-4"></textarea>
+            <div class="flex justify-end gap-2">
+                <button onclick="closeModal('modal-paste-leaders')" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-sm font-semibold">Batal</button>
+                <button onclick="applyPastedLeaders()" class="px-5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-sm font-extrabold">Terapkan Ketua</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== MODAL: HASIL AKHIR & EKSPOR ==================== -->
+    <div id="modal-results" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-slate-900 border border-slate-700 rounded-3xl max-w-4xl w-full p-6 shadow-2xl max-h-[90vh] flex flex-col animate-pop">
+            <div class="flex flex-wrap items-center justify-between gap-3 mb-4 pb-3 border-b border-slate-800">
+                <div>
+                    <h3 class="text-xl font-black text-white flex items-center gap-2">
+                        <span>🏆</span> Hasil Pembagian Kelompok — <span id="results-class-title" class="text-cyan-400">Kelas 1</span>
+                    </h3>
+                    <p class="text-xs text-slate-400" id="results-subtitle">Ringkasan seluruh tim, role anggota, dan sisa koin.</p>
+                </div>
+                <div class="flex items-center gap-2">
+                    <button onclick="copyResultsText()" class="btn-game px-3.5 py-2 rounded-xl bg-cyan-600 hover:bg-cyan-500 text-white text-xs font-bold flex items-center gap-1.5">
+                        <span>📋</span> Salin Teks (WA)
+                    </button>
+                    <button onclick="downloadResultsCSV()" class="btn-game px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold flex items-center gap-1.5">
+                        <span>⬇️</span> Export CSV
+                    </button>
+                    <button onclick="closeModal('modal-results')" class="w-8 h-8 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 font-bold">✕</button>
+                </div>
+            </div>
+
+            <div id="results-grid" class="flex-1 overflow-y-auto grid grid-cols-1 md:grid-cols-2 gap-3 pr-1">
+                <!-- Rendered via JS -->
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== MODAL: KONFIRMASI KUSTOM ==================== -->
+    <div id="modal-confirm" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-slate-900 border border-slate-700 rounded-2xl max-w-sm w-full p-5 shadow-2xl animate-pop">
+            <h3 id="confirm-title" class="text-base font-extrabold text-white mb-2">Konfirmasi</h3>
+            <p id="confirm-message" class="text-sm text-slate-300 mb-5"></p>
+            <div class="flex justify-end gap-2">
+                <button onclick="closeModal('modal-confirm')" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-sm font-semibold">Batal</button>
+                <button id="confirm-ok-btn" class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-sm font-bold">Ya, Lanjutkan</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ==================== TOAST NOTIFICATION ==================== -->
+    <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+    <!-- ==================== JAVASCRIPT LOGIC (REAL-TIME MODULE) ==================== -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, getDoc, setDoc, updateDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // ==========================================
+        // 1. KONSTANTA & DATA DEFAULT
+        // ==========================================
+        const DEFAULT_CLASS_1_NAMES = [
+            "Saifullah Akbar", "Rahul Muhammad Akhyar", "Nabil Al Fadila", "M. Adam Aldizar",
+            "Alisa Putri Amalia Amalia", "Ruskida Amir", "Nurul Ananda", "Abd. Basith Biruni Z Bagenda",
+            "Andi Naufal Cingkara", "Arjuna Dwi Dwi Putra", "Muh. Fauzi Anas Fauzi", "Hidayat Nur Said Fyas",
+            "Dzulhijjah Ikbal", "Ruslan J", "Muh Syamsul Jamil", "Sukarno Hatta Karno",
+            "Fadhiyah Nurul Khairiyah", "Putri Izzatullah Khairunnisa", "Baso Ahmad Khuzaimah",
+            "Erin Ayu Lestari", "Muh. Agung Maulana", "Rosminah mina", "Lilis Puspitasari",
+            "Andika Dwi Putra", "Asnia Ramadani", "Muh. Reza Ramadhana", "Sandi Ramando",
+            "Wildan Ramdani", "Ahmad Rivaldi", "Ibnu Sabil Sabil", "Sakinah Sakinah",
+            "Andi Adi Saputra", "Prasetiyo Noviyanto Putra Sula tiyo", "Muzammilul Khair Zammil", "Fauziah Zia"
+        ];
+
+        const ROLES = {
+            NETWORK: { id: 'NETWORK', label: 'Network Engineer', short: 'Network', icon: '🌐', badgeClass: 'bg-sky-500/20 text-sky-300 border-sky-500/40' },
+            DEVOPS:  { id: 'DEVOPS',  label: 'DevOps Engineer',  short: 'DevOps',  icon: '⚙️', badgeClass: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40' },
+            QA:      { id: 'QA',      label: 'Testing/QA Engineer', short: 'Testing/QA', icon: '🧪', badgeClass: 'bg-orange-500/20 text-orange-300 border-orange-500/40' }
+        };
+
+        const PHASE_ORDER = ['NETWORK', 'DEVOPS', 'QA'];
+
+        // ==========================================
+        // 2. REAL-TIME ENGINE INITIALIZATION
+        // ==========================================
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+        let db = null;
+        let auth = null;
+        let currentUser = null;
+        let isRealtimeReady = false;
+        let hostRoomUnsub = null;
+        let leaderRoomUnsub = null;
+
+        async function initRealtimeBackend() {
+            const badge = document.getElementById('rt-status-badge');
+            try {
+                if (typeof __firebase_config === 'undefined' || !__firebase_config) {
+                    badge.textContent = '🟡 Mode Offline';
+                    badge.className = 'px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30';
+                    return;
+                }
+
+                const firebaseConfig = typeof __firebase_config === 'string' ? JSON.parse(__firebase_config) : __firebase_config;
+                const app = initializeApp(firebaseConfig);
+                auth = getAuth(app);
+                db = getFirestore(app);
+
+                // RULE 3: Auth FIRST before any Firestore operation
+                if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                    await signInWithCustomToken(auth, __initial_auth_token);
+                } else {
+                    await signInAnonymously(auth);
+                }
+
+                currentUser = auth.currentUser;
+                isRealtimeReady = true;
+
+                badge.textContent = '🟢 Live Real-Time';
+                badge.className = 'px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30';
+
+                const uidText = currentUser?.uid || '-';
+                document.getElementById('host-uid-display').textContent = `ID Sesi: ${uidText}`;
+                document.getElementById('leader-uid-display').textContent = `ID Sesi Perangkat: ${uidText}`;
+
+                // Load Host's saved classes from private storage if available
+                await loadHostClassesFromCloud();
+            } catch (err) {
+                console.error('Realtime init error:', err);
+                badge.textContent = '🔴 Offline';
+                badge.className = 'px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/15 text-rose-300 border border-rose-500/30';
+            }
+        }
+
+        // Strict Path Helpers (RULE 1)
+        function getRoomDocRef(roomCode) {
+            return doc(db, 'artifacts', appId, 'public', 'data', 'draft_rooms', roomCode.toUpperCase());
+        }
+
+        function getHostClassesDocRef() {
+            const uid = currentUser?.uid;
+            return doc(db, 'artifacts', appId, 'users', uid, 'draft_host_state', 'classes_v1');
+        }
+
+        async function saveHostClassesToCloud() {
+            if (!isRealtimeReady || !currentUser || !db) return;
+            try {
+                // Simpan metadata setup 3 kelas (tanpa history undo agar ringan)
+                const payload = {};
+                [1, 2, 3].forEach(id => {
+                    const c = appState.classes[id];
+                    payload[id] = {
+                        id: c.id,
+                        name: c.name,
+                        startingCoins: c.startingCoins,
+                        allNames: c.allNames,
+                        leaders: c.leaders,
+                        extraSlotLeaders: c.extraSlotLeaders,
+                        roomCode: c.roomCode || null,
+                        draftActive: c.draftActive
+                    };
+                });
+                await setDoc(getHostClassesDocRef(), { classes: payload, updatedAt: Date.now() }, { merge: true });
+            } catch (e) {
+                console.warn('Gagal menyinkronkan konfigurasi kelas:', e);
+            }
+        }
+
+        async function loadHostClassesFromCloud() {
+            if (!isRealtimeReady || !currentUser || !db) return;
+            try {
+                const snap = await getDoc(getHostClassesDocRef());
+                if (snap.exists() && snap.data().classes) {
+                    const saved = snap.data().classes;
+                    [1, 2, 3].forEach(id => {
+                        if (saved[id]) {
+                            Object.assign(appState.classes[id], saved[id]);
+                        }
+                    });
+                    renderAll();
+                }
+            } catch (e) {
+                console.warn('Gagal memuat data kelas tersimpan:', e);
+            }
+        }
+
+        async function syncActiveRoomToCloud(cls) {
+            if (!isRealtimeReady || !currentUser || !db || !cls.roomCode) return;
+            try {
+                const roomPayload = {
+                    roomCode: cls.roomCode,
+                    className: cls.name,
+                    hostUid: currentUser.uid,
+                    startingCoins: cls.startingCoins,
+                    allNamesCount: cls.allNames.length,
+                    teams: cls.teams,
+                    phasePools: cls.phasePools,
+                    currentPhaseIndex: cls.currentPhaseIndex,
+                    roundPicks: cls.roundPicks,
+                    auctionQueue: cls.auctionQueue,
+                    currentBid: cls.currentBid,
+                    highestBidderTeamId: cls.highestBidderTeamId,
+                    claimedTeams: cls.claimedTeams || {},
+                    logs: (cls.logs || []).slice(0, 25),
+                    updatedAt: Date.now()
+                };
+                await setDoc(getRoomDocRef(cls.roomCode), roomPayload, { merge: true });
+            } catch (e) {
+                console.error('Sync room error:', e);
+            }
+        }
+
+        function subscribeHostToRoom(roomCode) {
+            if (hostRoomUnsub) {
+                hostRoomUnsub();
+                hostRoomUnsub = null;
+            }
+            if (!isRealtimeReady || !currentUser || !db || !roomCode) return;
+
+            hostRoomUnsub = onSnapshot(
+                getRoomDocRef(roomCode),
+                (snap) => {
+                    if (!snap.exists()) return;
+                    const data = snap.data();
+                    const cls = getActiveClass();
+                    if (cls.roomCode !== roomCode) return;
+
+                    // Deteksi apakah ada bid baru dari ketua tim untuk bunyikan SFX
+                    const prevBid = cls.currentBid;
+                    const prevPicksCount = Object.keys(cls.roundPicks || {}).length;
+
+                    cls.teams = data.teams || cls.teams;
+                    cls.phasePools = data.phasePools || cls.phasePools;
+                    cls.currentPhaseIndex = data.currentPhaseIndex ?? cls.currentPhaseIndex;
+                    cls.roundPicks = data.roundPicks || {};
+                    cls.auctionQueue = data.auctionQueue || [];
+                    cls.currentBid = data.currentBid ?? 0;
+                    cls.highestBidderTeamId = data.highestBidderTeamId ?? null;
+                    cls.claimedTeams = data.claimedTeams || {};
+                    cls.logs = data.logs || cls.logs;
+
+                    if (cls.currentBid > prevBid && cls.auctionQueue.length > 0) {
+                        playSound('bid', cls.currentBid);
+                        resetTimer(15);
+                    } else if (Object.keys(cls.roundPicks).length > prevPicksCount) {
+                        playSound('tick');
+                    }
+
+                    if (appState.userRole === 'host' && appState.viewMode === 'auction') {
+                        renderAuction();
+                    }
+                },
+                (err) => {
+                    console.error('Host room listener error:', err);
+                }
+            );
+        }
+
+        // ==========================================
+        // 3. SOUND ENGINE (TONE.JS)
+        // ==========================================
+        let soundEnabled = true;
+        let synth = null;
+
+        function initAudio() {
+            if (!soundEnabled) return;
+            try {
+                if (Tone.context.state !== 'running') Tone.start();
+                if (!synth) {
+                    synth = new Tone.PolySynth(Tone.Synth, {
+                        oscillator: { type: 'triangle' },
+                        envelope: { attack: 0.01, decay: 0.15, sustain: 0.05, release: 0.3 }
+                    }).toDestination();
+                    synth.volume.value = -8;
+                }
+            } catch (err) {}
+        }
+
+        function playSound(type, pitchOffset = 0) {
+            if (!soundEnabled) return;
+            try {
+                initAudio();
+                if (!synth) return;
+                const now = Tone.now();
+                if (type === 'bid') {
+                    const baseFreq = Math.min(880, 320 + pitchOffset * 2.5);
+                    synth.triggerAttackRelease(baseFreq, '16n', now);
+                    synth.triggerAttackRelease(baseFreq * 1.25, '16n', now + 0.06);
+                } else if (type === 'sold') {
+                    synth.triggerAttackRelease(['C4', 'E4', 'G4'], '8n', now);
+                    synth.triggerAttackRelease(['C5', 'E5', 'G5'], '4n', now + 0.12);
+                } else if (type === 'draw') {
+                    synth.triggerAttackRelease('D4', '32n', now);
+                    synth.triggerAttackRelease('F#4', '32n', now + 0.07);
+                    synth.triggerAttackRelease('A4', '16n', now + 0.14);
+                } else if (type === 'tick') {
+                    synth.triggerAttackRelease('A5', '32n', now);
+                } else if (type === 'buzzer') {
+                    synth.triggerAttackRelease(['C3', 'F#3'], '4n', now);
+                } else if (type === 'error') {
+                    synth.triggerAttackRelease('E2', '16n', now);
+                }
+            } catch (err) {}
+        }
+
+        function toggleSound() {
+            soundEnabled = !soundEnabled;
+            document.getElementById('sound-icon').textContent = soundEnabled ? '🔊' : '🔇';
+            document.getElementById('sound-label').textContent = soundEnabled ? 'SFX' : 'Mute';
+            showToast(soundEnabled ? 'Efek suara aktif' : 'Efek suara dimatikan', 'info');
+        }
+
+        // ==========================================
+        // 4. STATE MANAGEMENT (IN-MEMORY + REAL-TIME)
+        // ==========================================
+        function createEmptyClassData(id, defaultNames = []) {
+            return {
+                id,
+                name: `Kelas ${id}`,
+                startingCoins: 200,
+                allNames: [...defaultNames],
+                leaders: [],
+                extraSlotLeaders: [],
+                roomCode: null,
+                draftActive: false,
+                teams: [],
+                phasePools: { NETWORK: [], DEVOPS: [], QA: [] },
+                currentPhaseIndex: 0,
+                roundPicks: {},
+                activePickingTeamId: null,
+                auctionQueue: [],
+                currentBid: 0,
+                highestBidderTeamId: null,
+                claimedTeams: {},
+                logs: [],
+                history: []
+            };
+        }
+
+        const appState = {
+            userRole: 'host', // 'host' | 'leader'
+            activeClassId: 1,
+            viewMode: 'setup', // 'setup' | 'auction'
+            bidIncrement: 10,
+            classes: {
+                1: createEmptyClassData(1, DEFAULT_CLASS_1_NAMES),
+                2: createEmptyClassData(2, []),
+                3: createEmptyClassData(3, [])
+            },
+            // State khusus Mode Ketua Tim (Player)
+            player: {
+                roomCode: null,
+                myTeamId: null,
+                roomData: null
+            }
+        };
+
+        function getActiveClass() {
+            return appState.classes[appState.activeClassId];
+        }
+
+        // ==========================================
+        // 5. KALKULASI KOMPOSISI TIM FLEKSIBEL (BERAPAPUN JUMLAH MHS)
+        // ==========================================
+        function computeRoleQuotasForTeamSize(size) {
+            if (size <= 1) return { NETWORK: 0, DEVOPS: 1, QA: 0 };
+            if (size === 2) return { NETWORK: 1, DEVOPS: 1, QA: 0 };
+            if (size === 3) return { NETWORK: 1, DEVOPS: 1, QA: 1 };
+            // Jika 4 orang (atau lebih), tambahan anggota selalu masuk ke DevOps (+1 DevOps)
+            return { NETWORK: 1, DEVOPS: size - 2, QA: 1 };
+        }
+
+        function computeClassComposition(totalStudents, numLeaders) {
+            if (numLeaders < 1 || totalStudents < numLeaders) {
+                return { valid: false };
+            }
+            const baseSize = Math.floor(totalStudents / numLeaders);
+            const extraTeamsCount = totalStudents % numLeaders;
+            const regularTeamsCount = numLeaders - extraTeamsCount;
+
+            const baseQuotas = computeRoleQuotasForTeamSize(baseSize);
+            const extraQuotas = computeRoleQuotasForTeamSize(baseSize + 1);
+
+            const totalQuotas = {
+                NETWORK: regularTeamsCount * baseQuotas.NETWORK + extraTeamsCount * extraQuotas.NETWORK,
+                DEVOPS:  regularTeamsCount * baseQuotas.DEVOPS  + extraTeamsCount * extraQuotas.DEVOPS,
+                QA:      regularTeamsCount * baseQuotas.QA      + extraTeamsCount * extraQuotas.QA
+            };
+
+            // Hitung distribusi proporsional untuk Draft Pool (Non-Ketua)
+            const poolSize = totalStudents - numLeaders;
+            const poolCounts = computeProportionalPoolCounts(poolSize, totalQuotas);
+
+            return {
+                valid: true,
+                baseSize,
+                extraTeamsCount,
+                regularTeamsCount,
+                totalQuotas,
+                poolSize,
+                poolCounts
+            };
+        }
+
+        function computeProportionalPoolCounts(poolSize, totalQuotas) {
+            const sumAll = totalQuotas.NETWORK + totalQuotas.DEVOPS + totalQuotas.QA;
+            if (poolSize <= 0 || sumAll <= 0) return { NETWORK: 0, DEVOPS: 0, QA: 0 };
+
+            const raw = PHASE_ORDER.map(rk => ({
+                key: rk,
+                exact: (poolSize * totalQuotas[rk]) / sumAll,
+                max: totalQuotas[rk]
+            }));
+
+            const result = { NETWORK: 0, DEVOPS: 0, QA: 0 };
+            let assigned = 0;
+
+            raw.forEach(item => {
+                const fl = Math.min(item.max, Math.floor(item.exact));
+                result[item.key] = fl;
+                assigned += fl;
+            });
+
+            let remainder = poolSize - assigned;
+            // Urutkan sisa pecahan terbesar (prioritas tie-break: DEVOPS -> NETWORK -> QA)
+            const priority = { DEVOPS: 3, NETWORK: 2, QA: 1 };
+            raw.sort((a, b) => {
+                const fracDiff = (b.exact - Math.floor(b.exact)) - (a.exact - Math.floor(a.exact));
+                if (Math.abs(fracDiff) > 0.0001) return fracDiff;
+                return priority[b.key] - priority[a.key];
+            });
+
+            for (const item of raw) {
+                if (remainder <= 0) break;
+                if (result[item.key] < item.max) {
+                    result[item.key]++;
+                    remainder--;
+                }
+            }
+
+            return result;
+        }
+
+        function getRecommendedLeaderCount(totalStudents) {
+            if (totalStudents < 4) return Math.min(2, totalStudents);
+            // Target ideal ~3 orang per kelompok (sisa 1-2 orang jadi tim 4 orang)
+            return Math.max(2, Math.floor(totalStudents / 3));
+        }
+
+        // ==========================================
+        // 6. NAVIGASI & SETUP FUNCTIONS (HOST)
+        // ==========================================
+        function switchUserRole(role) {
+            appState.userRole = role;
+            renderAll();
+        }
+
+        function switchClass(classId) {
+            appState.activeClassId = classId;
+            const cls = getActiveClass();
+            if (cls.draftActive && cls.roomCode) {
+                subscribeHostToRoom(cls.roomCode);
+            } else if (hostRoomUnsub) {
+                hostRoomUnsub();
+                hostRoomUnsub = null;
+            }
+            if (!cls.draftActive && appState.viewMode === 'auction') {
+                appState.viewMode = 'setup';
+            }
+            renderAll();
+        }
+
+        function toggleViewMode() {
+            const cls = getActiveClass();
+            if (appState.viewMode === 'setup') {
+                if (!cls.draftActive) {
+                    showToast('Belum ada draft aktif di kelas ini. Klik Mulai Draft Real-Time!', 'info');
+                    return;
+                }
+                appState.viewMode = 'auction';
+            } else {
+                appState.viewMode = 'setup';
+            }
+            renderAll();
+        }
+
+        function updateStartingCoins(val) {
+            const num = Math.max(10, parseInt(val, 10) || 200);
+            getActiveClass().startingCoins = num;
+            saveHostClassesToCloud();
+        }
+
+        function handleNamesInput() {
+            const cls = getActiveClass();
+            const raw = document.getElementById('textarea-names').value;
+            const lines = raw.split('\n').map(s => s.trim()).filter(Boolean);
+            // Hapus duplikat persis
+            const unique = [];
+            const seen = new Set();
+            lines.forEach(name => {
+                if (!seen.has(name)) {
+                    seen.add(name);
+                    unique.push(name);
+                }
+            });
+            cls.allNames = unique;
+            // Bersihkan leader yang sudah tidak ada di daftar
+            cls.leaders = cls.leaders.filter(l => seen.has(l));
+            syncExtraSlotLeaders(cls);
+            renderSetup();
+            saveHostClassesToCloud();
+        }
+
+        function loadDefaultClass1() {
+            const cls = getActiveClass();
+            cls.allNames = [...DEFAULT_CLASS_1_NAMES];
+            cls.leaders = [];
+            cls.extraSlotLeaders = [];
+            renderSetup();
+            saveHostClassesToCloud();
+            showToast('35 nama awal berhasil dimuat.', 'success');
+        }
+
+        function clearNames() {
+            const cls = getActiveClass();
+            cls.allNames = [];
+            cls.leaders = [];
+            cls.extraSlotLeaders = [];
+            renderSetup();
+            saveHostClassesToCloud();
+        }
+
+        function toggleLeader(name) {
+            const cls = getActiveClass();
+            const idx = cls.leaders.indexOf(name);
+            if (idx >= 0) {
+                cls.leaders.splice(idx, 1);
+            } else {
+                cls.leaders.push(name);
+            }
+            syncExtraSlotLeaders(cls);
+            renderSetup();
+            saveHostClassesToCloud();
+        }
+
+        function autoPickLeaders() {
+            const cls = getActiveClass();
+            if (cls.allNames.length < 4) {
+                showToast('Masukkan minimal 4 nama mahasiswa terlebih dahulu.', 'warning');
+                return;
+            }
+            const target = getRecommendedLeaderCount(cls.allNames.length);
+            const shuffled = [...cls.allNames].sort(() => Math.random() - 0.5);
+            cls.leaders = shuffled.slice(0, target);
+            syncExtraSlotLeaders(cls);
+            renderSetup();
+            saveHostClassesToCloud();
+            showToast(`${target} Ketua Tim optimal berhasil dipilih secara acak!`, 'success');
+        }
+
+        function clearAllLeaders() {
+            const cls = getActiveClass();
+            cls.leaders = [];
+            cls.extraSlotLeaders = [];
+            renderSetup();
+            saveHostClassesToCloud();
+        }
+
+        function syncExtraSlotLeaders(cls) {
+            const total = cls.allNames.length;
+            const numLeaders = cls.leaders.length;
+            if (numLeaders === 0) {
+                cls.extraSlotLeaders = [];
+                return;
+            }
+            const extraNeeded = total % numLeaders;
+            const leaderSet = new Set(cls.leaders);
+            cls.extraSlotLeaders = (cls.extraSlotLeaders || []).filter(l => leaderSet.has(l));
+
+            if (cls.extraSlotLeaders.length > extraNeeded) {
+                cls.extraSlotLeaders = cls.extraSlotLeaders.slice(0, extraNeeded);
+            } else {
+                for (const l of cls.leaders) {
+                    if (cls.extraSlotLeaders.length >= extraNeeded) break;
+                    if (!cls.extraSlotLeaders.includes(l)) {
+                        cls.extraSlotLeaders.push(l);
+                    }
+                }
+            }
+        }
+
+        function toggleExtraSlotLeader(leaderName) {
+            const cls = getActiveClass();
+            const extraNeeded = cls.allNames.length % cls.leaders.length;
+            if (extraNeeded <= 0) return;
+
+            const idx = cls.extraSlotLeaders.indexOf(leaderName);
+            if (idx >= 0) {
+                cls.extraSlotLeaders.splice(idx, 1);
+            } else {
+                if (cls.extraSlotLeaders.length >= extraNeeded) {
+                    cls.extraSlotLeaders.shift();
+                }
+                cls.extraSlotLeaders.push(leaderName);
+            }
+            renderSetup();
+            saveHostClassesToCloud();
+        }
+
+        function openPasteLeadersModal() {
+            document.getElementById('textarea-paste-leaders').value = getActiveClass().leaders.join('\n');
+            openModal('modal-paste-leaders');
+        }
+
+        function applyPastedLeaders() {
+            const cls = getActiveClass();
+            const raw = document.getElementById('textarea-paste-leaders').value;
+            const pasted = raw.split('\n').map(s => s.trim()).filter(Boolean);
+            if (pasted.length === 0) {
+                showToast('Daftar ketua masih kosong.', 'warning');
+                return;
+            }
+
+            const matchedLeaders = [];
+            pasted.forEach(p => {
+                const existing = cls.allNames.find(n => n.toLowerCase() === p.toLowerCase());
+                if (existing) {
+                    if (!matchedLeaders.includes(existing)) matchedLeaders.push(existing);
+                } else {
+                    cls.allNames.push(p);
+                    matchedLeaders.push(p);
+                }
+            });
+
+            cls.leaders = matchedLeaders;
+            syncExtraSlotLeaders(cls);
+            closeModal('modal-paste-leaders');
+            renderSetup();
+            saveHostClassesToCloud();
+            showToast(`${matchedLeaders.length} Ketua Tim berhasil diterapkan!`, 'success');
+        }
+
+        function confirmResetClass() {
+            const cls = getActiveClass();
+            showConfirm(
+                `Reset ${cls.name}?`,
+                `Seluruh daftar nama, pilihan ketua, dan draft berjalan di ${cls.name} akan dikembalikan ke awal.`,
+                () => {
+                    appState.classes[cls.id] = createEmptyClassData(cls.id, cls.id === 1 ? DEFAULT_CLASS_1_NAMES : []);
+                    appState.viewMode = 'setup';
+                    saveHostClassesToCloud();
+                    renderAll();
+                    showToast(`${cls.name} berhasil direset.`, 'info');
+                }
+            );
+        }
+
+        function renderSetup() {
+            const cls = getActiveClass();
+            document.getElementById('setup-class-badge').textContent = cls.name.toUpperCase();
+            document.getElementById('input-starting-coins').value = cls.startingCoins;
+
+            const textarea = document.getElementById('textarea-names');
+            const joined = cls.allNames.join('\n');
+            if (textarea.value.trim() !== joined.trim()) {
+                textarea.value = joined;
+            }
+            document.getElementById('names-count-hint').textContent = `${cls.allNames.length} mahasiswa terdeteksi`;
+
+            // Stats & Dynamic Composition
+            const total = cls.allNames.length;
+            const numLeaders = cls.leaders.length;
+            const pool = Math.max(0, total - numLeaders);
+            const recLeaders = getRecommendedLeaderCount(total);
+
+            document.getElementById('stat-total-students').textContent = total;
+            document.getElementById('stat-total-leaders').textContent = numLeaders;
+            document.getElementById('stat-total-pool').textContent = pool;
+
+            document.getElementById('optimal-leader-hint').innerHTML = total >= 4
+                ? `Saran untuk <strong>${total} orang</strong>: pilih <strong>${recLeaders} Ketua Tim</strong> agar komposisi ideal (3-4 org/tim).`
+                : 'Masukkan daftar nama mahasiswa di kolom kiri terlebih dahulu.';
+            document.getElementById('btn-auto-leaders').textContent = total >= 4 ? `🎲 Acak ${recLeaders} Ketua` : '🎲 Acak Ketua';
+
+            const comp = computeClassComposition(total, numLeaders);
+            const breakdownEl = document.getElementById('stat-breakdown');
+            const poolPreviewEl = document.getElementById('pool-distribution-preview');
+
+            if (comp.valid && numLeaders >= 2) {
+                let text = `<strong>${numLeaders} Kelompok:</strong> `;
+                if (comp.extraTeamsCount === 0) {
+                    text += `Semua <strong>${comp.regularTeamsCount} tim</strong> berisi <strong>${comp.baseSize} orang</strong>.`;
+                } else {
+                    text += `<strong>${comp.regularTeamsCount} tim</strong> isi <strong>${comp.baseSize} org</strong> + <strong>${comp.extraTeamsCount} tim</strong> isi <strong>${comp.baseSize + 1} org</strong>`;
+                    if (comp.baseSize + 1 >= 4) text += ` <span class="text-emerald-400">(+1 DevOps)</span>`;
+                }
+                breakdownEl.innerHTML = text;
+
+                document.getElementById('quota-network').textContent = comp.totalQuotas.NETWORK;
+                document.getElementById('quota-devops').textContent = comp.totalQuotas.DEVOPS;
+                document.getElementById('quota-qa').textContent = comp.totalQuotas.QA;
+
+                poolPreviewEl.innerHTML = `Draft Pool (${comp.poolSize} non-ketua) akan diacak ke: <strong class="text-sky-300">Network (${comp.poolCounts.NETWORK})</strong> → <strong class="text-emerald-300">DevOps (${comp.poolCounts.DEVOPS})</strong> → <strong class="text-orange-300">QA (${comp.poolCounts.QA})</strong>`;
+            } else {
+                breakdownEl.innerHTML = total < 4
+                    ? 'Masukkan minimal 4 nama mahasiswa.'
+                    : `Pilih minimal 2 Ketua Tim (saran: <strong>${recLeaders} ketua</strong> untuk ${total} orang).`;
+                document.getElementById('quota-network').textContent = '0';
+                document.getElementById('quota-devops').textContent = '0';
+                document.getElementById('quota-qa').textContent = '0';
+                poolPreviewEl.textContent = 'Distribusi Draft Pool (Non-Ketua) akan tampil setelah Ketua Tim dipilih.';
+            }
+
+            // Extra slot chips
+            const extraSection = document.getElementById('extra-slot-section');
+            if (comp.valid && numLeaders >= 2 && comp.extraTeamsCount > 0) {
+                extraSection.classList.remove('hidden');
+                const extraSize = comp.baseSize + 1;
+                document.getElementById('extra-slot-title').textContent = extraSize >= 4
+                    ? `Tim Berisi ${extraSize} Orang (+1 DevOps):`
+                    : `Tim Berisi ${extraSize} Orang:`;
+                document.getElementById('extra-slot-counter').textContent = `${cls.extraSlotLeaders.length}/${comp.extraTeamsCount}`;
+                document.getElementById('extra-slot-chips').innerHTML = cls.leaders.map(l => {
+                    const isExtra = cls.extraSlotLeaders.includes(l);
+                    return `
+                        <button type="button" onclick="toggleExtraSlotLeader('${escapeJs(l)}')"
+                            class="px-2.5 py-1 rounded-lg text-xs font-bold border transition ${
+                                isExtra
+                                    ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/50'
+                                    : 'bg-slate-950 text-slate-400 border-slate-800 hover:border-slate-600'
+                            }">
+                            ${isExtra ? '✨ ' : ''}${escapeHtml(getShortName(l))}
+                        </button>
+                    `;
+                }).join('');
+            } else {
+                extraSection.classList.add('hidden');
+            }
+
+            document.getElementById('btn-resume-draft').classList.toggle('hidden', !cls.draftActive);
+            renderLeaderSelector();
+        }
+
+        function renderLeaderSelector() {
+            const cls = getActiveClass();
+            const query = (document.getElementById('setup-search')?.value || '').trim().toLowerCase();
+            const grid = document.getElementById('leader-selector-grid');
+
+            if (cls.allNames.length === 0) {
+                grid.innerHTML = `<div class="col-span-full text-center py-10 text-sm text-slate-500">Daftar mahasiswa masih kosong. Tempel nama di kolom kiri.</div>`;
+                return;
+            }
+
+            const filtered = cls.allNames.filter(n => n.toLowerCase().includes(query));
+            const leaderSet = new Set(cls.leaders);
+
+            grid.innerHTML = filtered.map(name => {
+                const isLeader = leaderSet.has(name);
+                const lNum = isLeader ? cls.leaders.indexOf(name) + 1 : null;
+                return `
+                    <button type="button" onclick="toggleLeader('${escapeJs(name)}')"
+                        class="btn-game flex items-center justify-between gap-2 px-3 py-2.5 rounded-xl border text-left transition-all ${
+                            isLeader
+                                ? 'bg-amber-500/15 border-amber-400/60 text-amber-200 shadow-sm'
+                                : 'bg-slate-950/70 border-slate-800 hover:border-slate-600 text-slate-300'
+                        }">
+                        <span class="text-xs sm:text-sm font-bold truncate">${isLeader ? '👑 ' : ''}${escapeHtml(name)}</span>
+                        ${isLeader
+                            ? `<span class="shrink-0 px-1.5 py-0.5 rounded bg-amber-400 text-slate-950 font-mono text-[10px] font-black">T${lNum}</span>`
+                            : `<span class="shrink-0 text-[10px] text-slate-600">Pool</span>`
+                        }
+                    </button>
+                `;
+            }).join('');
+        }
+
+        // ==========================================
+        // 7. MEMULAI DRAFT PICK AUCTION (REAL-TIME ROOM)
+        // ==========================================
+        function generateRoomCode() {
+            const num = Math.floor(1000 + Math.random() * 9000);
+            return `DRAFT-${num}`;
+        }
+
+        function resumeExistingDraft() {
+            const cls = getActiveClass();
+            if (cls.draftActive) {
+                appState.viewMode = 'auction';
+                if (cls.roomCode) subscribeHostToRoom(cls.roomCode);
+                renderAll();
+            }
+        }
+
+        function startNewDraft() {
+            const cls = getActiveClass();
+            const total = cls.allNames.length;
+            const numLeaders = cls.leaders.length;
+
+            if (numLeaders < 2) {
+                showToast('Pilih minimal 2 Ketua Tim terlebih dahulu!', 'error');
+                return;
+            }
+            if (total <= numLeaders) {
+                showToast('Tidak ada sisa mahasiswa untuk Draft Pool!', 'error');
+                return;
+            }
+
+            const executeStart = async () => {
+                syncExtraSlotLeaders(cls);
+                const comp = computeClassComposition(total, numLeaders);
+                const leaderSet = new Set(cls.leaders);
+                const extraSet = new Set(cls.extraSlotLeaders);
+
+                // Buat struktur tim fleksibel sesuai jumlah mahasiswa
+                cls.teams = cls.leaders.map((leaderName, idx) => {
+                    const isExtra = extraSet.has(leaderName);
+                    const maxSize = comp.baseSize + (isExtra ? 1 : 0);
+                    return {
+                        id: idx + 1,
+                        leader: leaderName,
+                        leaderRole: null,
+                        coins: cls.startingCoins,
+                        maxSize,
+                        roleQuotas: computeRoleQuotasForTeamSize(maxSize),
+                        members: []
+                    };
+                });
+
+                // Acak seluruh sisa mahasiswa dan bagi proporsional ke 3 Fase Role
+                const shuffledPool = cls.allNames
+                    .filter(name => !leaderSet.has(name))
+                    .sort(() => Math.random() - 0.5);
+
+                const { NETWORK: netC, DEVOPS: devC } = comp.poolCounts;
+                cls.phasePools = {
+                    NETWORK: shuffledPool.slice(0, netC),
+                    DEVOPS:  shuffledPool.slice(netC, netC + devC),
+                    QA:      shuffledPool.slice(netC + devC)
+                };
+
+                cls.currentPhaseIndex = 0;
+                while (cls.currentPhaseIndex < 2 && cls.phasePools[PHASE_ORDER[cls.currentPhaseIndex]].length === 0) {
+                    cls.currentPhaseIndex++;
+                }
+
+                cls.roundPicks = {};
+                cls.auctionQueue = [];
+                cls.currentBid = 0;
+                cls.highestBidderTeamId = null;
+                cls.claimedTeams = {};
+                cls.roomCode = generateRoomCode();
+
+                const eligible = getEligibleTeamsForPhase(cls);
+                cls.activePickingTeamId = eligible.length > 0 ? eligible[0].id : null;
+
+                cls.logs = [{
+                    text: `🚀 Room ${cls.roomCode} (${cls.name}) dibuka! ${total} Mhs → ${numLeaders} Tim. Pool: Net (${cls.phasePools.NETWORK.length}), DevOps (${cls.phasePools.DEVOPS.length}), QA (${cls.phasePools.QA.length}).`,
+                    time: getTimeStr()
+                }];
+                cls.history = [];
+                cls.draftActive = true;
+
+                appState.viewMode = 'auction';
+                await syncActiveRoomToCloud(cls);
+                await saveHostClassesToCloud();
+                subscribeHostToRoom(cls.roomCode);
+
+                renderAll();
+                playSound('draw');
+                showToast(`Room ${cls.roomCode} siap! Bagikan kode ini ke para Ketua Tim.`, 'success');
+            };
+
+            if (cls.draftActive) {
+                showConfirm(
+                    'Buat Room Draft Baru?',
+                    'Draft yang sedang berjalan di kelas ini akan diganti dengan Room Code dan acakan kandidat baru.',
+                    executeStart
+                );
+            } else {
+                executeStart();
+            }
+        }
+
+        function copyRoomCode() {
+            const code = getActiveClass().roomCode;
+            if (!code) return;
+            copyToClipboard(code, `Kode Room "${code}" berhasil disalin! Bagikan ke Ketua Tim.`);
+        }
+
+        // ==========================================
+        // 8. LOGIKA DRAFT, CLASH & BID WAR (HOST)
+        // ==========================================
+        function getCurrentPhaseKey(obj) {
+            return PHASE_ORDER[obj.currentPhaseIndex] || 'QA';
+        }
+
+        function isTeamFull(team) {
+            return (1 + team.members.length) >= team.maxSize;
+        }
+
+        function getTeamRoleUsed(team, roleKey) {
+            let count = team.members.filter(m => m.role === roleKey).length;
+            if (team.leaderRole === roleKey) count++;
+            return count;
+        }
+
+        function getTeamOpenRoles(team) {
+            const open = [];
+            PHASE_ORDER.forEach(rk => {
+                const rem = (team.roleQuotas[rk] || 0) - getTeamRoleUsed(team, rk);
+                if (rem > 0) open.push({ roleKey: rk, remaining: rem });
+            });
+            return open;
+        }
+
+        function getEligibleTeamsForPhase(obj) {
+            const phaseKey = getCurrentPhaseKey(obj);
+            let eligible = obj.teams.filter(t => !isTeamFull(t) && getTeamRoleUsed(t, phaseKey) < (t.roleQuotas[phaseKey] || 0));
+            if (eligible.length === 0) {
+                eligible = obj.teams.filter(t => !isTeamFull(t));
+            }
+            return eligible;
+        }
+
+        function pushHistorySnapshot() {
+            const cls = getActiveClass();
+            const snapshot = JSON.stringify({
+                teams: cls.teams,
+                phasePools: cls.phasePools,
+                currentPhaseIndex: cls.currentPhaseIndex,
+                roundPicks: cls.roundPicks,
+                activePickingTeamId: cls.activePickingTeamId,
+                auctionQueue: cls.auctionQueue,
+                currentBid: cls.currentBid,
+                highestBidderTeamId: cls.highestBidderTeamId,
+                logs: cls.logs
+            });
+            cls.history.push(snapshot);
+            if (cls.history.length > 20) cls.history.shift();
+        }
+
+        async function undoLastAction() {
+            const cls = getActiveClass();
+            if (!cls.history || cls.history.length === 0) return;
+            const prev = JSON.parse(cls.history.pop());
+            Object.assign(cls, prev);
+            resetTimer(15);
+            await syncActiveRoomToCloud(cls);
+            renderAuction();
+            showToast('Aksi terakhir dibatalkan (Undo).', 'info');
+        }
+
+        function selectPickingTeam(teamId) {
+            const cls = getActiveClass();
+            cls.activePickingTeamId = teamId;
+            renderAuction();
+        }
+
+        async function togglePickCandidate(candidateName) {
+            const cls = getActiveClass();
+            const eligible = getEligibleTeamsForPhase(cls);
+            if (eligible.length === 0) return;
+
+            let activeId = cls.activePickingTeamId;
+            if (!activeId || !eligible.some(t => t.id === activeId)) {
+                activeId = eligible[0].id;
+                cls.activePickingTeamId = activeId;
+            }
+
+            if (cls.roundPicks[activeId] === candidateName) {
+                delete cls.roundPicks[activeId];
+            } else {
+                cls.roundPicks[activeId] = candidateName;
+                playSound('tick');
+                const nextUnpicked = eligible.find(t => !cls.roundPicks[t.id]);
+                if (nextUnpicked) cls.activePickingTeamId = nextUnpicked.id;
+            }
+
+            await syncActiveRoomToCloud(cls);
+            renderAuction();
+        }
+
+        async function clearRoundPicks() {
+            const cls = getActiveClass();
+            cls.roundPicks = {};
+            const eligible = getEligibleTeamsForPhase(cls);
+            cls.activePickingTeamId = eligible.length > 0 ? eligible[0].id : null;
+            await syncActiveRoomToCloud(cls);
+            renderAuction();
+        }
+
+        async function processRoundPicks() {
+            const cls = getActiveClass();
+            const phaseKey = getCurrentPhaseKey(cls);
+            const picksEntries = Object.entries(cls.roundPicks || {});
+
+            if (picksEntries.length === 0) {
+                showToast('Belum ada ketua tim yang memilih kandidat.', 'warning');
+                return;
+            }
+
+            pushHistorySnapshot();
+
+            const candidateToTeams = {};
+            picksEntries.forEach(([teamIdStr, candName]) => {
+                const tid = parseInt(teamIdStr, 10);
+                if (!candidateToTeams[candName]) candidateToTeams[candName] = [];
+                candidateToTeams[candName].push(tid);
+            });
+
+            let directCount = 0;
+            const newAuctions = [];
+
+            Object.entries(candidateToTeams).forEach(([candName, teamIds]) => {
+                const pool = cls.phasePools[phaseKey];
+                const pIdx = pool.indexOf(candName);
+                if (pIdx >= 0) pool.splice(pIdx, 1);
+
+                if (teamIds.length === 1) {
+                    const team = cls.teams.find(t => t.id === teamIds[0]);
+                    if (team) {
+                        assignMemberToTeam(team, candName, phaseKey, 0);
+                        cls.logs.unshift({
+                            text: `✅ SAH (Gratis)! ${candName} (${ROLES[phaseKey].short}) → Tim ${team.id} (${getShortName(team.leader)}).`,
+                            time: getTimeStr()
+                        });
+                        directCount++;
+                    }
+                } else {
+                    newAuctions.push({
+                        candidate: candName,
+                        role: phaseKey,
+                        contendingTeamIds: teamIds
+                    });
+                    cls.logs.unshift({
+                        text: `⚔️ REBUTAN! ${candName} dipilih ${teamIds.length} tim (${teamIds.map(id => 'Tim ' + id).join(', ')}) → Lelang!`,
+                        time: getTimeStr()
+                    });
+                }
+            });
+
+            cls.roundPicks = {};
+
+            if (newAuctions.length > 0) {
+                cls.auctionQueue = newAuctions;
+                cls.currentBid = 0;
+                cls.highestBidderTeamId = null;
+                resetTimer(15);
+                playSound('draw');
+                showToast(`${directCount > 0 ? directCount + ' langsung SAH! ' : ''}⚔️ ${newAuctions.length} kandidat masuk Lelang Rebutan!`, 'warning');
+            } else {
+                const eligible = getEligibleTeamsForPhase(cls);
+                cls.activePickingTeamId = eligible.length > 0 ? eligible[0].id : null;
+                playSound('sold');
+                showToast(`✅ ${directCount} kandidat langsung SAH tanpa saingan!`, 'success');
+            }
+
+            await syncActiveRoomToCloud(cls);
+            renderAuction();
+        }
+
+        function assignMemberToTeam(team, candidateName, roleKey, price) {
+            team.coins -= price;
+            team.members.push({ name: candidateName, role: roleKey, price });
+
+            if (isTeamFull(team) && !team.leaderRole) {
+                const open = getTeamOpenRoles(team);
+                if (open.length > 0) team.leaderRole = open[0].roleKey;
+            }
+        }
+
+        async function advanceToNextPhase() {
+            const cls = getActiveClass();
+            if (cls.currentPhaseIndex < PHASE_ORDER.length - 1) {
+                pushHistorySnapshot();
+                cls.currentPhaseIndex++;
+                // Lewati fase jika kosong (misalnya kelas kecil yang tidak punya kuota QA)
+                while (cls.currentPhaseIndex < PHASE_ORDER.length - 1 && (cls.phasePools[PHASE_ORDER[cls.currentPhaseIndex]] || []).length === 0) {
+                    cls.currentPhaseIndex++;
+                }
+                cls.roundPicks = {};
+                const eligible = getEligibleTeamsForPhase(cls);
+                cls.activePickingTeamId = eligible.length > 0 ? eligible[0].id : null;
+                const nextRole = ROLES[getCurrentPhaseKey(cls)];
+                cls.logs.unshift({
+                    text: `➡️ Beralih ke Fase ${cls.currentPhaseIndex + 1}: ${nextRole.icon} ${nextRole.label}!`,
+                    time: getTimeStr()
+                });
+                playSound('draw');
+                await syncActiveRoomToCloud(cls);
+                renderAuction();
+                showToast(`Memasuki Fase ${nextRole.label}!`, 'success');
+            } else {
+                openResultsModal();
+            }
+        }
+
+        function setBidIncrement(val) {
+            appState.bidIncrement = val;
+            renderIncrementButtons();
+        }
+
+        function renderIncrementButtons() {
+            [5, 10, 20, 50].forEach(val => {
+                const btn = document.getElementById(`inc-${val}`);
+                if (!btn) return;
+                const active = appState.bidIncrement === val;
+                btn.className = active
+                    ? 'btn-game py-2 rounded-xl border border-amber-400 bg-amber-500/20 text-amber-300 text-xs sm:text-sm font-mono font-extrabold shadow-sm'
+                    : 'btn-game py-2 rounded-xl border border-slate-700 bg-slate-900 hover:bg-slate-800 text-slate-400 text-xs sm:text-sm font-mono font-bold';
+            });
+        }
+
+        async function placeQuickBid(teamId) {
+            const cls = getActiveClass();
+            if (!cls.auctionQueue || cls.auctionQueue.length === 0) return;
+            const team = cls.teams.find(t => t.id === teamId);
+            if (!team || isTeamFull(team)) return;
+
+            if (cls.highestBidderTeamId === teamId) {
+                showToast(`Tim ${team.id} sudah menjadi penawar tertinggi saat ini!`, 'info');
+                return;
+            }
+
+            let proposedBid = cls.highestBidderTeamId === null
+                ? Math.min(team.coins, appState.bidIncrement)
+                : cls.currentBid + appState.bidIncrement;
+
+            if (proposedBid > team.coins) {
+                if (team.coins > cls.currentBid || (cls.highestBidderTeamId === null && team.coins === 0)) {
+                    proposedBid = team.coins;
+                } else {
+                    showToast(`Koin Tim ${team.id} tidak cukup! (Sisa: ${team.coins})`, 'error');
+                    playSound('error');
+                    return;
+                }
+            }
+
+            await applyBid(team, proposedBid);
+        }
+
+        async function placeManualBid() {
+            const cls = getActiveClass();
+            if (!cls.auctionQueue || cls.auctionQueue.length === 0) return;
+
+            const teamId = parseInt(document.getElementById('manual-bid-team').value, 10);
+            const bidVal = parseInt(document.getElementById('manual-bid-value').value, 10);
+
+            if (!teamId || isNaN(bidVal) || bidVal < 0) {
+                showToast('Pilih tim dan masukkan nominal koin yang valid.', 'warning');
+                return;
+            }
+
+            const team = cls.teams.find(t => t.id === teamId);
+            if (!team || isTeamFull(team)) return;
+            if (bidVal > team.coins) {
+                showToast(`Koin Tim ${team.id} hanya tersisa ${team.coins}!`, 'error');
+                playSound('error');
+                return;
+            }
+            if (cls.highestBidderTeamId !== null && bidVal <= cls.currentBid) {
+                showToast(`Bid harus lebih besar dari ${cls.currentBid} koin!`, 'warning');
+                playSound('error');
+                return;
+            }
+
+            await applyBid(team, bidVal);
+            document.getElementById('manual-bid-value').value = '';
+        }
+
+        async function applyBid(team, amount) {
+            const cls = getActiveClass();
+            const currentAuction = cls.auctionQueue[0];
+            cls.currentBid = amount;
+            cls.highestBidderTeamId = team.id;
+            cls.logs.unshift({
+                text: `🪙 Tim ${team.id} (${getShortName(team.leader)}) bid ${amount} koin untuk ${currentAuction.candidate}`,
+                time: getTimeStr()
+            });
+
+            playSound('bid', amount);
+            resetTimer(15);
+            await syncActiveRoomToCloud(cls);
+            renderAuction();
+
+            const bidEl = document.getElementById('current-bid-amount');
+            if (bidEl) {
+                bidEl.classList.remove('animate-bid-pulse');
+                void bidEl.offsetWidth;
+                bidEl.classList.add('animate-bid-pulse');
+            }
+        }
+
+        async function finalizeAuctionSold() {
+            const cls = getActiveClass();
+            if (!cls.auctionQueue || cls.auctionQueue.length === 0 || !cls.highestBidderTeamId) {
+                showToast('Belum ada tim yang mengajukan bid!', 'warning');
+                return;
+            }
+
+            pushHistorySnapshot();
+            stopTimer();
+
+            const currentAuction = cls.auctionQueue.shift();
+            const winnerTeam = cls.teams.find(t => t.id === cls.highestBidderTeamId);
+            const price = cls.currentBid;
+
+            assignMemberToTeam(winnerTeam, currentAuction.candidate, currentAuction.role, price);
+
+            cls.logs.unshift({
+                text: `🔨 SOLD! ${currentAuction.candidate} (${ROLES[currentAuction.role].short}) → Tim ${winnerTeam.id} seharga ${price} koin!`,
+                time: getTimeStr()
+            });
+
+            cls.currentBid = 0;
+            cls.highestBidderTeamId = null;
+
+            if (cls.auctionQueue.length === 0) {
+                const eligible = getEligibleTeamsForPhase(cls);
+                cls.activePickingTeamId = eligible.length > 0 ? eligible[0].id : null;
+            }
+
+            playSound('sold');
+            resetTimer(15);
+            await syncActiveRoomToCloud(cls);
+            renderAuction();
+            showToast(`🔨 ${currentAuction.candidate} resmi ke Tim ${winnerTeam.id} (${price} koin)!`, 'success');
+        }
+
+        async function setLeaderRole(teamId, roleKey) {
+            const cls = getActiveClass();
+            const team = cls.teams.find(t => t.id === teamId);
+            if (!team) return;
+
+            if (roleKey) {
+                const usedByMembers = team.members.filter(m => m.role === roleKey).length;
+                if (usedByMembers >= (team.roleQuotas[roleKey] || 0)) {
+                    showToast(`Slot ${ROLES[roleKey].short} di Tim ${team.id} sudah penuh terisi anggota.`, 'warning');
+                    renderTeams();
+                    return;
+                }
+            }
+
+            team.leaderRole = roleKey || null;
+            await syncActiveRoomToCloud(cls);
+            renderTeams();
+        }
+
+        // ==========================================
+        // 9. TIMER LELANG
+        // ==========================================
+        let timerInterval = null;
+        let timerSeconds = 15;
+
+        function toggleTimer() {
+            if (timerInterval) {
+                stopTimer();
+            } else {
+                if (timerSeconds <= 0) timerSeconds = 15;
+                document.getElementById('btn-timer-toggle').textContent = 'Pause';
+                timerInterval = setInterval(() => {
+                    timerSeconds--;
+                    updateTimerUI();
+                    if (timerSeconds <= 3 && timerSeconds > 0) playSound('tick');
+                    if (timerSeconds <= 0) {
+                        stopTimer();
+                        playSound('buzzer');
+                    }
+                }, 1000);
+            }
+        }
+
+        function stopTimer() {
+            if (timerInterval) {
+                clearInterval(timerInterval);
+                timerInterval = null;
+            }
+            const btn = document.getElementById('btn-timer-toggle');
+            if (btn) btn.textContent = 'Start';
+        }
+
+        function resetTimer(sec = 15) {
+            stopTimer();
+            timerSeconds = sec;
+            updateTimerUI();
+        }
+
+        function updateTimerUI() {
+            const el = document.getElementById('timer-display');
+            if (!el) return;
+            el.textContent = timerSeconds;
+            el.className = timerSeconds <= 5
+                ? 'font-mono font-extrabold text-base text-rose-400 w-7 text-center animate-pulse'
+                : 'font-mono font-extrabold text-base text-white w-7 text-center';
+        }
+
+        // ==========================================
+        // 10. MODE KETUA TIM (REAL-TIME PLAYER LOGIC)
+        // ==========================================
+        async function joinRoomAsLeader() {
+            if (!isRealtimeReady || !currentUser || !db) {
+                showToast('Koneksi real-time belum siap. Coba muat ulang halaman.', 'error');
+                return;
+            }
+            const rawCode = document.getElementById('input-join-code').value.trim().toUpperCase();
+            if (!rawCode) {
+                showToast('Masukkan Kode Room dari Dosen/Host terlebih dahulu!', 'warning');
+                return;
+            }
+
+            const btn = document.getElementById('btn-join-room');
+            btn.disabled = true;
+            btn.textContent = '⏳ Mencari Room...';
+
+            try {
+                const snap = await getDoc(getRoomDocRef(rawCode));
+                if (!snap.exists()) {
+                    showToast(`Room "${rawCode}" tidak ditemukan. Periksa kembali kodenya!`, 'error');
+                    btn.disabled = false;
+                    btn.textContent = '🚀 Gabung ke Room';
+                    return;
+                }
+
+                appState.player.roomCode = rawCode;
+                appState.player.myTeamId = null;
+                appState.player.roomData = snap.data();
+
+                subscribeLeaderToRoom(rawCode);
+                renderLeaderView();
+                showToast(`Berhasil masuk ke Room ${rawCode}! Pilih nama Anda.`, 'success');
+            } catch (err) {
+                console.error('Join room error:', err);
+                showToast('Gagal bergabung ke Room. Coba lagi.', 'error');
+            } finally {
+                btn.disabled = false;
+                btn.textContent = '🚀 Gabung ke Room';
+            }
+        }
+
+        function subscribeLeaderToRoom(roomCode) {
+            if (leaderRoomUnsub) {
+                leaderRoomUnsub();
+                leaderRoomUnsub = null;
+            }
+            if (!isRealtimeReady || !currentUser || !db) return;
+
+            leaderRoomUnsub = onSnapshot(
+                getRoomDocRef(roomCode),
+                (snap) => {
+                    if (!snap.exists()) return;
+                    const prevBid = appState.player.roomData?.currentBid ?? 0;
+                    const prevAuctionLen = appState.player.roomData?.auctionQueue?.length ?? 0;
+
+                    appState.player.roomData = snap.data();
+
+                    if (appState.player.roomData.currentBid > prevBid) {
+                        playSound('bid', appState.player.roomData.currentBid);
+                    } else if ((appState.player.roomData.auctionQueue?.length || 0) > prevAuctionLen) {
+                        playSound('draw');
+                    }
+
+                    if (appState.userRole === 'leader') {
+                        renderLeaderView();
+                    }
+                },
+                (err) => {
+                    console.error('Leader listener error:', err);
+                }
+            );
+        }
+
+        async function claimLeaderTeam(teamId) {
+            const roomCode = appState.player.roomCode;
+            if (!roomCode || !currentUser || !db) return;
+
+            appState.player.myTeamId = teamId;
+            try {
+                await updateDoc(getRoomDocRef(roomCode), {
+                    [`claimedTeams.${teamId}`]: currentUser.uid
+                });
+                playSound('tick');
+                renderLeaderView();
+                showToast(`Anda masuk sebagai Ketua Tim ${teamId}!`, 'success');
+            } catch (err) {
+                console.error('Claim team error:', err);
+                showToast('Gagal mengklaim tim. Coba lagi.', 'error');
+            }
+        }
+
+        function leaveLeaderRoom() {
+            if (leaderRoomUnsub) {
+                leaderRoomUnsub();
+                leaderRoomUnsub = null;
+            }
+            appState.player.roomCode = null;
+            appState.player.myTeamId = null;
+            appState.player.roomData = null;
+            renderLeaderView();
+        }
+
+        async function playerTogglePick(candidateName) {
+            const { roomCode, myTeamId, roomData } = appState.player;
+            if (!roomCode || !myTeamId || !roomData || !currentUser || !db) return;
+
+            const eligible = getEligibleTeamsForPhase(roomData);
+            if (!eligible.some(t => t.id === myTeamId)) {
+                showToast('Tim Anda sudah penuh atau sudah mengisi role pada fase ini!', 'info');
+                return;
+            }
+
+            const currentPick = (roomData.roundPicks || {})[myTeamId];
+            const newPicks = { ...(roomData.roundPicks || {}) };
+
+            if (currentPick === candidateName) {
+                delete newPicks[myTeamId];
+            } else {
+                newPicks[myTeamId] = candidateName;
+                playSound('tick');
+            }
+
+            try {
+                await updateDoc(getRoomDocRef(roomCode), {
+                    roundPicks: newPicks,
+                    updatedAt: Date.now()
+                });
+            } catch (err) {
+                console.error('Player pick error:', err);
+                showToast('Gagal mengirim pilihan. Coba lagi.', 'error');
+            }
+        }
+
+        async function playerPlaceBid(increment) {
+            const { roomData, myTeamId } = appState.player;
+            if (!roomData || !myTeamId || !roomData.auctionQueue?.length) return;
+            const myTeam = roomData.teams.find(t => t.id === myTeamId);
+            if (!myTeam) return;
+
+            let proposed = roomData.highestBidderTeamId === null
+                ? Math.min(myTeam.coins, increment)
+                : roomData.currentBid + increment;
+
+            if (proposed > myTeam.coins) {
+                if (myTeam.coins > roomData.currentBid || (roomData.highestBidderTeamId === null && myTeam.coins === 0)) {
+                    proposed = myTeam.coins;
+                } else {
+                    showToast('Koin Anda tidak cukup!', 'error');
+                    playSound('error');
+                    return;
+                }
+            }
+            await submitPlayerBid(proposed);
+        }
+
+        async function playerPlaceCustomBid() {
+            const val = parseInt(document.getElementById('player-custom-bid').value, 10);
+            if (isNaN(val) || val < 0) {
+                showToast('Masukkan nominal koin yang valid.', 'warning');
+                return;
+            }
+            await submitPlayerBid(val);
+            document.getElementById('player-custom-bid').value = '';
+        }
+
+        async function submitPlayerBid(amount) {
+            const { roomCode, myTeamId, roomData } = appState.player;
+            if (!roomCode || !myTeamId || !roomData || !currentUser || !db) return;
+
+            const currentAuction = roomData.auctionQueue?.[0];
+            if (!currentAuction || !currentAuction.contendingTeamIds.includes(myTeamId)) return;
+
+            const myTeam = roomData.teams.find(t => t.id === myTeamId);
+            if (!myTeam) return;
+
+            if (roomData.highestBidderTeamId === myTeamId) {
+                showToast('Anda sudah menjadi penawar tertinggi!', 'info');
+                return;
+            }
+            if (amount > myTeam.coins) {
+                showToast(`Koin Anda hanya tersisa ${myTeam.coins}!`, 'error');
+                playSound('error');
+                return;
+            }
+            if (roomData.highestBidderTeamId !== null && amount <= roomData.currentBid) {
+                showToast(`Bid harus lebih besar dari ${roomData.currentBid} koin!`, 'warning');
+                playSound('error');
+                return;
+            }
+
+            const newLogs = [{
+                text: `🪙 Tim ${myTeam.id} (${getShortName(myTeam.leader)}) bid ${amount} koin untuk ${currentAuction.candidate}`,
+                time: getTimeStr()
+            }, ...(roomData.logs || []).slice(0, 24)];
+
+            try {
+                await updateDoc(getRoomDocRef(roomCode), {
+                    currentBid: amount,
+                    highestBidderTeamId: myTeamId,
+                    logs: newLogs,
+                    updatedAt: Date.now()
+                });
+                playSound('bid', amount);
+            } catch (err) {
+                console.error('Player bid error:', err);
+                showToast('Gagal mengirim bid. Coba lagi.', 'error');
+            }
+        }
+
+        function renderLeaderView() {
+            const { roomCode, myTeamId, roomData } = appState.player;
+            const joinCard = document.getElementById('leader-join-card');
+            const claimCard = document.getElementById('leader-claim-card');
+            const arena = document.getElementById('leader-arena');
+
+            if (!roomCode || !roomData) {
+                joinCard.classList.remove('hidden');
+                claimCard.classList.add('hidden');
+                arena.classList.add('hidden');
+                return;
+            }
+
+            if (!myTeamId) {
+                joinCard.classList.add('hidden');
+                claimCard.classList.remove('hidden');
+                arena.classList.add('hidden');
+
+                document.getElementById('claim-room-badge').textContent = `${roomCode} • ${roomData.className || ''}`;
+                const claimed = roomData.claimedTeams || {};
+                document.getElementById('claim-teams-list').innerHTML = (roomData.teams || []).map(t => {
+                    const isOnline = !!claimed[t.id];
+                    return `
+                        <button onclick="claimLeaderTeam(${t.id})" class="btn-game p-3.5 rounded-2xl border bg-slate-950/80 hover:border-amber-400 border-slate-800 text-left flex items-center justify-between gap-2 transition">
+                            <div class="min-w-0">
+                                <div class="text-[11px] font-black text-amber-400">TIM ${t.id} • ${t.maxSize} ORG</div>
+                                <div class="text-sm font-extrabold text-white truncate">👑 ${escapeHtml(t.leader)}</div>
+                            </div>
+                            <span class="shrink-0 text-[10px] font-bold px-2 py-0.5 rounded-full ${isOnline ? 'bg-emerald-500/20 text-emerald-300' : 'bg-slate-800 text-slate-400'}">
+                                ${isOnline ? '🟢 Aktif' : 'Pilih'}
+                            </span>
+                        </button>
+                    `;
+                }).join('');
+                return;
+            }
+
+            // STEP 3: PLAYER ARENA
+            joinCard.classList.add('hidden');
+            claimCard.classList.add('hidden');
+            arena.classList.remove('hidden');
+
+            const myTeam = (roomData.teams || []).find(t => t.id === myTeamId);
+            if (!myTeam) return;
+
+            document.getElementById('player-team-badge').textContent = `TIM ${myTeam.id} (${1 + myTeam.members.length}/${myTeam.maxSize} ORG)`;
+            document.getElementById('player-room-code').textContent = `${roomCode} • ${roomData.className || ''}`;
+            document.getElementById('player-leader-name').textContent = `👑 ${myTeam.leader}`;
+            document.getElementById('player-coins').textContent = myTeam.coins;
+            document.getElementById('player-roster-pills').innerHTML = buildRolePillsHtml(myTeam);
+
+            const phaseKey = getCurrentPhaseKey(roomData);
+            const roleInfo = ROLES[phaseKey];
+            document.getElementById('player-phase-indicator').textContent = `Fase ${roomData.currentPhaseIndex + 1}: ${roleInfo.icon} ${roleInfo.label}`;
+
+            const isAuctionMode = roomData.auctionQueue && roomData.auctionQueue.length > 0;
+            document.getElementById('player-pick-panel').classList.toggle('hidden', isAuctionMode);
+            document.getElementById('player-auction-panel').classList.toggle('hidden', !isAuctionMode);
+
+            if (!isAuctionMode) {
+                const pool = (roomData.phasePools || {})[phaseKey] || [];
+                const eligible = getEligibleTeamsForPhase(roomData);
+                const canIPick = eligible.some(t => t.id === myTeamId);
+                const myPick = (roomData.roundPicks || {})[myTeamId];
+
+                const statusBanner = document.getElementById('player-pick-status-banner');
+                if (pool.length === 0) {
+                    statusBanner.classList.remove('hidden');
+                    statusBanner.className = 'rounded-2xl p-3 text-xs font-bold border bg-emerald-500/15 border-emerald-500/40 text-emerald-300';
+                    statusBanner.textContent = `✅ Fase ${roleInfo.label} telah selesai! Menunggu Host melanjutkan ke fase berikutnya...`;
+                } else if (!canIPick) {
+                    statusBanner.classList.remove('hidden');
+                    statusBanner.className = 'rounded-2xl p-3 text-xs font-bold border bg-slate-800/80 border-slate-700 text-slate-300';
+                    statusBanner.textContent = `🛡️ Tim Anda sudah mengisi slot pada fase ini (atau sudah penuh). Menunggu tim lain selesai memilih...`;
+                } else if (myPick) {
+                    statusBanner.classList.remove('hidden');
+                    statusBanner.className = 'rounded-2xl p-3 text-xs font-bold border bg-cyan-500/15 border-cyan-500/40 text-cyan-200';
+                    statusBanner.textContent = `🎯 Pilihan Anda terkunci: ${myPick}. Tunggu Host memproses ronde (atau tap nama lain untuk mengganti).`;
+                } else {
+                    statusBanner.classList.add('hidden');
+                }
+
+                // Hitung siapa memilih siapa
+                const picksByCand = {};
+                Object.entries(roomData.roundPicks || {}).forEach(([tidStr, cName]) => {
+                    if (!picksByCand[cName]) picksByCand[cName] = [];
+                    picksByCand[cName].push(parseInt(tidStr, 10));
+                });
+
+                document.getElementById('player-candidates-grid').innerHTML = pool.map(candName => {
+                    const pickers = picksByCand[candName] || [];
+                    const isMine = myPick === candName;
+                    const isClash = pickers.length >= 2;
+                    return `
+                        <button type="button" onclick="playerTogglePick('${escapeJs(candName)}')" ${!canIPick ? 'disabled' : ''}
+                            class="btn-game p-3.5 rounded-2xl border text-left transition-all flex flex-col justify-between gap-2 disabled:opacity-50 ${
+                                isMine
+                                    ? (isClash ? 'bg-rose-500/15 border-rose-400 ring-2 ring-rose-400' : 'bg-cyan-500/20 border-cyan-400 ring-2 ring-cyan-400')
+                                    : isClash
+                                        ? 'bg-rose-500/10 border-rose-500/40'
+                                        : 'bg-slate-950/80 border-slate-800 hover:border-cyan-500/60'
+                            }">
+                            <div class="flex items-center justify-between gap-2 w-full">
+                                <div class="min-w-0">
+                                    <div class="text-sm font-extrabold text-white truncate">${escapeHtml(candName)}</div>
+                                    <div class="text-[11px] text-slate-400">${roleInfo.icon} ${roleInfo.short}</div>
+                                </div>
+                                ${isClash
+                                    ? `<span class="shrink-0 px-2 py-0.5 rounded bg-rose-500 text-white text-[10px] font-black">⚔️ ${pickers.length} TIM</span>`
+                                    : isMine
+                                        ? `<span class="shrink-0 px-2 py-0.5 rounded bg-cyan-400 text-slate-950 text-[10px] font-black">✓ PILIHANMU</span>`
+                                        : pickers.length === 1
+                                            ? `<span class="shrink-0 px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 text-[10px] font-bold">Diincar Tim ${pickers[0]}</span>`
+                                            : `<span class="shrink-0 text-[10px] text-slate-500 font-semibold">Pilih</span>`
+                                }
+                            </div>
+                        </button>
+                    `;
+                }).join('');
+            } else {
+                // BID WAR PLAYER UI
+                const curr = roomData.auctionQueue[0];
+                const rInfo = ROLES[curr.role];
+                document.getElementById('player-auction-cand').textContent = curr.candidate;
+                document.getElementById('player-auction-role').textContent = `${rInfo.icon} ${rInfo.label}`;
+                document.getElementById('player-current-bid').textContent = roomData.currentBid;
+
+                const winTeam = (roomData.teams || []).find(t => t.id === roomData.highestBidderTeamId);
+                document.getElementById('player-highest-bidder').textContent = winTeam
+                    ? `👑 Tim ${winTeam.id} (${getShortName(winTeam.leader)})`
+                    : 'Belum ada penawar';
+
+                const amIContending = curr.contendingTeamIds.includes(myTeamId);
+                const amIHighest = roomData.highestBidderTeamId === myTeamId;
+
+                document.getElementById('player-bid-controls').classList.toggle('hidden', !amIContending);
+                document.getElementById('player-spectator-notice').classList.toggle('hidden', amIContending);
+
+                if (amIContending) {
+                    const msgEl = document.getElementById('player-bid-turn-msg');
+                    if (amIHighest) {
+                        msgEl.innerHTML = `<span class="text-emerald-400">🔥 ANDA PENAWAR TERTINGGI SAAT INI! Tunggu ketukan palu Host...</span>`;
+                    } else if (myTeam.coins <= roomData.currentBid && roomData.highestBidderTeamId !== null) {
+                        msgEl.innerHTML = `<span class="text-rose-400">💸 Koin Anda (${myTeam.coins}) tidak cukup untuk melampaui bid saat ini.</span>`;
+                    } else {
+                        msgEl.innerHTML = `<span class="text-amber-300">⚡ Giliran Anda! Naikkan bid sebelum waktu habis!</span>`;
+                    }
+
+                    const disabled = amIHighest || (roomData.highestBidderTeamId !== null && myTeam.coins <= roomData.currentBid);
+                    [5, 10, 20, 50].forEach(inc => {
+                        const btn = document.getElementById(`pbid-${inc}`);
+                        if (btn) btn.disabled = disabled;
+                    });
+                    document.getElementById('pbid-custom').disabled = disabled;
+                }
+            }
+        }
+
+        // ==========================================
+        // 11. RENDER HOST ARENA & HEADER
+        // ==========================================
+        function renderHeader() {
+            const isHost = appState.userRole === 'host';
+            document.getElementById('btn-role-host').className = isHost
+                ? 'px-3 py-1.5 rounded-lg text-xs font-extrabold bg-cyan-500 text-slate-950 shadow-sm'
+                : 'px-3 py-1.5 rounded-lg text-xs font-extrabold text-slate-400 hover:text-white';
+            document.getElementById('btn-role-leader').className = !isHost
+                ? 'px-3 py-1.5 rounded-lg text-xs font-extrabold bg-amber-400 text-slate-950 shadow-sm'
+                : 'px-3 py-1.5 rounded-lg text-xs font-extrabold text-slate-400 hover:text-white';
+
+            document.getElementById('host-class-switcher').classList.toggle('hidden', !isHost);
+            document.getElementById('btn-nav-mode').classList.toggle('hidden', !isHost);
+
+            const cls = getActiveClass();
+            [1, 2, 3].forEach(id => {
+                const btn = document.getElementById(`tab-class-${id}`);
+                const active = appState.activeClassId === id;
+                btn.className = active
+                    ? 'px-2.5 py-1.5 rounded-lg text-xs font-bold bg-cyan-500 text-slate-950 shadow-sm'
+                    : 'px-2.5 py-1.5 rounded-lg text-xs font-bold text-slate-400 hover:text-white';
+            });
+
+            document.getElementById('btn-nav-mode').textContent = appState.viewMode === 'setup' ? '🎮 Arena' : '⚙️ Setup';
+            document.getElementById('btn-nav-results').classList.toggle('hidden', !(isHost && cls.draftActive));
+        }
+
+        function renderAuction() {
+            const cls = getActiveClass();
+            document.getElementById('auction-class-label').textContent = cls.name.toUpperCase();
+            document.getElementById('host-room-code').textContent = cls.roomCode || 'OFFLINE';
+
+            const totalDraftable = cls.allNames.length - cls.teams.length;
+            const totalDrafted = cls.teams.reduce((acc, t) => acc + t.members.length, 0);
+            document.getElementById('total-drafted-count').textContent = totalDrafted;
+            document.getElementById('total-draftable-count').textContent = totalDraftable;
+            document.getElementById('btn-undo').disabled = !cls.history || cls.history.length === 0;
+
+            // Stepper
+            PHASE_ORDER.forEach((rk, idx) => {
+                const el = document.getElementById(`step-${rk}`);
+                const countEl = document.getElementById(`step-count-${rk}`);
+                const remInPool = (cls.phasePools[rk] || []).length;
+                const remInAuction = (cls.auctionQueue || []).filter(a => a.role === rk).length;
+                const totalRem = remInPool + remInAuction;
+
+                countEl.textContent = totalRem === 0 && idx <= cls.currentPhaseIndex ? '✅ Selesai' : `${totalRem} tersisa`;
+                if (idx === cls.currentPhaseIndex) {
+                    el.className = `rounded-xl p-2.5 border text-center transition-all ${ROLES[rk].badgeClass} ring-1 ring-current shadow-sm`;
+                } else if (idx < cls.currentPhaseIndex) {
+                    el.className = 'rounded-xl p-2.5 border border-emerald-500/30 bg-emerald-500/10 text-emerald-300 text-center opacity-80';
+                } else {
+                    el.className = 'rounded-xl p-2.5 border border-slate-800 bg-slate-950/60 text-slate-500 text-center';
+                }
+            });
+
+            const isAuctionMode = cls.auctionQueue && cls.auctionQueue.length > 0;
+            document.getElementById('stage-pick-mode').classList.toggle('hidden', isAuctionMode);
+            document.getElementById('stage-auction-mode').classList.toggle('hidden', !isAuctionMode);
+
+            if (isAuctionMode) renderBidWarStage(cls);
+            else renderPickStage(cls);
+
+            renderTeams();
+            renderLogs();
+        }
+
+        function renderPickStage(cls) {
+            const phaseKey = getCurrentPhaseKey(cls);
+            const roleInfo = ROLES[phaseKey];
+            const pool = cls.phasePools[phaseKey] || [];
+            const eligible = getEligibleTeamsForPhase(cls);
+
+            const badge = document.getElementById('pick-phase-badge');
+            badge.textContent = `${roleInfo.icon} FASE ${cls.currentPhaseIndex + 1}: ${roleInfo.label.toUpperCase()}`;
+            badge.className = `px-2.5 py-1 rounded-full text-xs font-extrabold border ${roleInfo.badgeClass}`;
+
+            const isPhaseDone = pool.length === 0;
+            document.getElementById('pick-team-selector-wrap').classList.toggle('hidden', isPhaseDone);
+            document.getElementById('pick-candidates-grid').classList.toggle('hidden', isPhaseDone);
+            document.getElementById('pick-actions-bar').classList.toggle('hidden', isPhaseDone);
+            document.getElementById('phase-complete-banner').classList.toggle('hidden', !isPhaseDone);
+
+            if (isPhaseDone) {
+                const isAllDone = cls.currentPhaseIndex >= PHASE_ORDER.length - 1 || PHASE_ORDER.slice(cls.currentPhaseIndex + 1).every(k => (cls.phasePools[k] || []).length === 0);
+                document.getElementById('phase-complete-icon').textContent = isAllDone ? '🏆' : '✅';
+                document.getElementById('phase-complete-title').textContent = isAllDone
+                    ? 'Seluruh Draft Pick Selesai!'
+                    : `Fase ${roleInfo.label} Selesai!`;
+                document.getElementById('phase-complete-desc').textContent = isAllDone
+                    ? 'Semua mahasiswa telah terbagi ke dalam kelompok masing-masing.'
+                    : `Semua kandidat ${roleInfo.short} telah dipilih. Lanjut ke fase berikutnya!`;
+                const nextBtn = document.getElementById('btn-next-phase');
+                if (isAllDone) {
+                    nextBtn.textContent = '🏆 Lihat Ringkasan & Ekspor Hasil';
+                } else {
+                    const nextKey = PHASE_ORDER.slice(cls.currentPhaseIndex + 1).find(k => (cls.phasePools[k] || []).length > 0);
+                    const nextRole = ROLES[nextKey || 'QA'];
+                    nextBtn.textContent = `➡️ Lanjut ke Fase ${nextRole.icon} ${nextRole.label}`;
+                }
+                return;
+            }
+
+            if (!cls.activePickingTeamId || !eligible.some(t => t.id === cls.activePickingTeamId)) {
+                cls.activePickingTeamId = eligible.length > 0 ? eligible[0].id : null;
+            }
+
+            const activeTeam = cls.teams.find(t => t.id === cls.activePickingTeamId);
+            document.getElementById('active-picking-label').innerHTML = activeTeam
+                ? `🎯 Kontrol Host: <strong class="text-white">Tim ${activeTeam.id} (${escapeHtml(getShortName(activeTeam.leader))})</strong>`
+                : 'Semua tim sudah penuh.';
+
+            const claimed = cls.claimedTeams || {};
+            document.getElementById('pick-team-chips').innerHTML = eligible.map(t => {
+                const isSelected = t.id === cls.activePickingTeamId;
+                const hasPicked = !!(cls.roundPicks || {})[t.id];
+                const isOnline = !!claimed[t.id];
+                return `
+                    <button type="button" onclick="selectPickingTeam(${t.id})"
+                        class="btn-game px-2.5 py-1.5 rounded-xl text-xs font-bold border transition-all flex items-center gap-1.5 ${
+                            isSelected
+                                ? 'bg-cyan-500 text-slate-950 border-cyan-300 shadow-md'
+                                : hasPicked
+                                    ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40'
+                                    : 'bg-slate-900 text-slate-300 border-slate-700 hover:border-slate-500'
+                        }">
+                        ${isOnline ? '<span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>' : ''}
+                        <span>Tim ${t.id}</span>
+                        ${hasPicked ? '<span>✓</span>' : ''}
+                    </button>
+                `;
+            }).join('');
+
+            const picksByCand = {};
+            Object.entries(cls.roundPicks || {}).forEach(([tidStr, cName]) => {
+                if (!picksByCand[cName]) picksByCand[cName] = [];
+                picksByCand[cName].push(parseInt(tidStr, 10));
+            });
+
+            document.getElementById('pick-candidates-grid').innerHTML = pool.map(candName => {
+                const pickedBy = picksByCand[candName] || [];
+                const isClash = pickedBy.length >= 2;
+                const isSingle = pickedBy.length === 1;
+                const isPickedByActive = (cls.roundPicks || {})[cls.activePickingTeamId] === candName;
+
+                let cardStyle = 'bg-slate-950/70 border-slate-800 hover:border-cyan-500/60';
+                if (isClash) cardStyle = 'bg-rose-500/10 border-rose-500/70 shadow-lg shadow-rose-500/10';
+                else if (isSingle) cardStyle = 'bg-emerald-500/10 border-emerald-500/50';
+
+                return `
+                    <button type="button" onclick="togglePickCandidate('${escapeJs(candName)}')"
+                        class="btn-game p-3.5 rounded-2xl border text-left transition-all flex flex-col justify-between gap-2 ${cardStyle} ${isPickedByActive ? 'ring-2 ring-cyan-400' : ''}">
+                        <div class="flex items-center justify-between gap-2 w-full">
+                            <div class="flex items-center gap-2.5 min-w-0">
+                                <div class="w-9 h-9 rounded-xl bg-slate-800 border border-slate-700 flex items-center justify-center text-xs font-black text-cyan-300 shrink-0">
+                                    ${getInitials(candName)}
+                                </div>
+                                <div class="min-w-0">
+                                    <div class="text-sm font-extrabold text-white truncate">${escapeHtml(candName)}</div>
+                                    <div class="text-[11px] text-slate-400">${roleInfo.icon} ${roleInfo.short}</div>
+                                </div>
+                            </div>
+                            ${isClash
+                                ? `<span class="shrink-0 px-2 py-0.5 rounded-md bg-rose-500 text-white text-[10px] font-black animate-pulse">⚔️ LELANG</span>`
+                                : isSingle
+                                    ? `<span class="shrink-0 px-2 py-0.5 rounded-md bg-emerald-500/20 text-emerald-300 text-[10px] font-extrabold">✅ AMAN</span>`
+                                    : `<span class="shrink-0 text-[10px] text-slate-500 font-semibold">Pilih</span>`
+                            }
+                        </div>
+
+                        ${pickedBy.length > 0 ? `
+                            <div class="flex flex-wrap gap-1 pt-1 border-t border-slate-800/70 w-full">
+                                ${pickedBy.map(tid => {
+                                    const t = cls.teams.find(x => x.id === tid);
+                                    return `<span class="px-2 py-0.5 rounded-md text-[10px] font-bold ${isClash ? 'bg-rose-500/25 text-rose-200 border border-rose-500/40' : 'bg-emerald-500/20 text-emerald-200'}">👑 Tim ${tid} (${escapeHtml(getShortName(t.leader).split(' ')[0])})</span>`;
+                                }).join('')}
+                            </div>
+                        ` : ''}
+                    </button>
+                `;
+            }).join('');
+
+            const totalPicks = Object.keys(cls.roundPicks || {}).length;
+            let directPreview = 0, clashPreview = 0;
+            Object.values(picksByCand).forEach(arr => {
+                if (arr.length === 1) directPreview++;
+                else if (arr.length >= 2) clashPreview++;
+            });
+
+            document.getElementById('pick-summary-text').innerHTML = totalPicks === 0
+                ? `Belum ada ketua tim yang memilih pada ronde ini.`
+                : `<strong class="text-white">${totalPicks} Tim memilih:</strong> <span class="text-emerald-400 font-bold">${directPreview} Langsung Sah</span> • <span class="text-rose-400 font-bold">${clashPreview} Masuk Lelang</span>`;
+            document.getElementById('btn-process-picks').disabled = totalPicks === 0;
+        }
+
+        function renderBidWarStage(cls) {
+            const currentAuction = cls.auctionQueue[0];
+            const roleInfo = ROLES[currentAuction.role];
+
+            document.getElementById('auction-queue-badge').textContent = `Sisa Antrean Lelang: ${cls.auctionQueue.length}`;
+            document.getElementById('candidate-avatar').textContent = getInitials(currentAuction.candidate);
+            document.getElementById('candidate-name').textContent = currentAuction.candidate;
+
+            const roleBadge = document.getElementById('auction-role-badge');
+            roleBadge.textContent = `${roleInfo.icon} ${roleInfo.label}`;
+            roleBadge.className = `px-2.5 py-0.5 rounded-full text-[11px] font-extrabold border ${roleInfo.badgeClass}`;
+
+            document.getElementById('candidate-subtitle').textContent = `Diperebutkan oleh ${currentAuction.contendingTeamIds.length} Ketua Tim!`;
+            document.getElementById('current-bid-amount').textContent = cls.currentBid;
+
+            const bidderLabelEl = document.getElementById('highest-bidder-label');
+            const soldBtn = document.getElementById('btn-sold');
+            const soldBtnLabel = document.getElementById('btn-sold-label');
+
+            if (cls.highestBidderTeamId) {
+                const winTeam = cls.teams.find(t => t.id === cls.highestBidderTeamId);
+                bidderLabelEl.innerHTML = `<span class="text-amber-300">👑 Tim ${winTeam.id} — ${escapeHtml(getShortName(winTeam.leader))}</span>`;
+                soldBtn.disabled = false;
+                soldBtnLabel.textContent = `SAH! SOLD KE TIM ${winTeam.id} (${cls.currentBid} KOIN)`;
+            } else {
+                bidderLabelEl.innerHTML = `<span class="text-slate-500">Menunggu penawaran dari Ketua Tim...</span>`;
+                soldBtn.disabled = true;
+                soldBtnLabel.textContent = 'SAH! SOLD KE PENAWAR TERTINGGI';
+            }
+
+            const contendingTeams = currentAuction.contendingTeamIds
+                .map(id => cls.teams.find(t => t.id === id))
+                .filter(Boolean);
+
+            document.getElementById('contending-teams-grid').innerHTML = contendingTeams.map(team => {
+                const isHighest = cls.highestBidderTeamId === team.id;
+                let nextBidVal = cls.highestBidderTeamId === null
+                    ? Math.min(team.coins, appState.bidIncrement)
+                    : cls.currentBid + appState.bidIncrement;
+                let bidBtnText = `BID ${nextBidVal} 🪙`;
+                let canBid = !isHighest;
+
+                if (canBid && nextBidVal > team.coins) {
+                    if (team.coins > cls.currentBid || (cls.highestBidderTeamId === null && team.coins === 0)) {
+                        bidBtnText = team.coins === 0 ? 'BID 0 (FREE)' : `ALL-IN (${team.coins} 🪙)`;
+                    } else {
+                        canBid = false;
+                        bidBtnText = 'Koin Kurang';
+                    }
+                }
+
+                return `
+                    <div class="rounded-2xl p-3 border transition-all flex items-center justify-between gap-2 ${
+                        isHighest
+                            ? 'bg-amber-500/15 border-amber-400 ring-1 ring-amber-400/50'
+                            : 'bg-slate-950/90 border-slate-800'
+                    }">
+                        <div class="min-w-0">
+                            <div class="text-xs font-black text-white truncate">👑 Tim ${team.id}: ${escapeHtml(getShortName(team.leader))}</div>
+                            <div class="text-xs font-mono font-bold text-amber-400 mt-0.5">Sisa: 🪙 ${team.coins}</div>
+                        </div>
+                        <button onclick="placeQuickBid(${team.id})" ${!canBid ? 'disabled' : ''}
+                            class="btn-game shrink-0 px-3.5 py-2 rounded-xl text-xs font-black transition-all ${
+                                isHighest
+                                    ? 'bg-amber-400 text-slate-950 cursor-default'
+                                    : canBid
+                                        ? 'bg-cyan-500 hover:bg-cyan-400 text-slate-950 shadow-md'
+                                        : 'bg-slate-800 text-slate-500 cursor-not-allowed'
+                            }">
+                            ${isHighest ? '🔥 TERTINGGI' : bidBtnText}
+                        </button>
+                    </div>
+                `;
+            }).join('');
+
+            const selectEl = document.getElementById('manual-bid-team');
+            const prevVal = selectEl.value;
+            selectEl.innerHTML = `<option value="">-- Pilih Tim Berebut --</option>` + contendingTeams
+                .map(t => `<option value="${t.id}">Tim ${t.id}: ${escapeHtml(getShortName(t.leader))} (🪙 ${t.coins})</option>`)
+                .join('');
+            if (prevVal) selectEl.value = prevVal;
+
+            renderIncrementButtons();
+        }
+
+        function renderTeams() {
+            const cls = getActiveClass();
+            const claimed = cls.claimedTeams || {};
+            document.getElementById('teams-grid').innerHTML = cls.teams.map(team => {
+                const full = isTeamFull(team);
+                const isHighest = cls.highestBidderTeamId === team.id;
+                const isOnline = !!claimed[team.id];
+                const currentCount = 1 + team.members.length;
+                const coinPercent = Math.max(0, Math.min(100, (team.coins / cls.startingCoins) * 100));
+
+                return `
+                    <div class="rounded-2xl p-3.5 border transition-all ${
+                        isHighest
+                            ? 'bg-amber-500/10 border-amber-400 shadow-lg shadow-amber-500/15'
+                            : full
+                                ? 'bg-slate-900/50 border-emerald-500/30 opacity-90'
+                                : 'bg-slate-900/90 border-slate-800'
+                    }">
+                        <div class="flex items-start justify-between gap-2 mb-2">
+                            <div class="min-w-0">
+                                <div class="flex flex-wrap items-center gap-1.5">
+                                    <span class="px-2 py-0.5 rounded-md text-[10px] font-black ${
+                                        team.maxSize >= 4 ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30' : 'bg-slate-800 text-slate-300'
+                                    }">TIM ${team.id} • ${team.maxSize} ORG</span>
+                                    <span class="text-[11px] font-mono font-bold ${full ? 'text-emerald-400' : 'text-slate-400'}">${currentCount}/${team.maxSize}</span>
+                                    ${isOnline ? '<span class="text-[10px] text-emerald-400 font-bold">🟢 Online</span>' : ''}
+                                    ${full ? '<span class="text-[10px] text-emerald-400 font-bold">✅ LENGKAP</span>' : ''}
+                                </div>
+                                <div class="text-sm font-extrabold text-white truncate mt-1" title="${escapeHtml(team.leader)}">
+                                    👑 ${escapeHtml(team.leader)}
+                                </div>
+                            </div>
+
+                            <div class="text-right shrink-0">
+                                <div class="font-mono font-black text-base text-amber-400 flex items-center justify-end gap-1">
+                                    <span class="text-xs">🪙</span>${team.coins}
+                                </div>
+                                <div class="w-16 h-1.5 bg-slate-800 rounded-full overflow-hidden mt-1">
+                                    <div class="h-full bg-amber-400 rounded-full transition-all" style="width: ${coinPercent}%"></div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="flex items-center justify-between gap-2 mb-2 bg-slate-950/70 rounded-xl px-2.5 py-1 border border-slate-800/80">
+                            <span class="text-[11px] text-slate-400 font-semibold">Role Ketua:</span>
+                            <select onchange="setLeaderRole(${team.id}, this.value)" class="bg-transparent text-xs font-bold text-cyan-300 focus:outline-none cursor-pointer">
+                                <option value="" class="bg-slate-900 text-slate-300" ${!team.leaderRole ? 'selected' : ''}>Otomatis di Akhir</option>
+                                <option value="NETWORK" class="bg-slate-900 text-sky-300" ${team.leaderRole === 'NETWORK' ? 'selected' : ''}>🌐 Network</option>
+                                <option value="DEVOPS" class="bg-slate-900 text-emerald-300" ${team.leaderRole === 'DEVOPS' ? 'selected' : ''}>⚙️ DevOps</option>
+                                <option value="QA" class="bg-slate-900 text-orange-300" ${team.leaderRole === 'QA' ? 'selected' : ''}>🧪 Testing/QA</option>
+                            </select>
+                        </div>
+
+                        <div class="space-y-1.5">
+                            ${buildRolePillsHtml(team)}
+                        </div>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function buildRolePillsHtml(team) {
+            const slots = [];
+            PHASE_ORDER.forEach(rk => {
+                const q = (team.roleQuotas && team.roleQuotas[rk]) || 0;
+                for (let i = 0; i < q; i++) {
+                    slots.push({ roleKey: rk, occupant: null, isLeader: false, price: null });
+                }
+            });
+
+            if (team.leaderRole) {
+                const s = slots.find(x => x.roleKey === team.leaderRole && !x.occupant);
+                if (s) { s.occupant = team.leader; s.isLeader = true; }
+            }
+
+            team.members.forEach(m => {
+                const s = slots.find(x => x.roleKey === m.role && !x.occupant) || slots.find(x => !x.occupant);
+                if (s) { s.occupant = m.name; s.price = m.price; }
+            });
+
+            return slots.map(s => {
+                const r = ROLES[s.roleKey];
+                if (s.occupant) {
+                    return `
+                        <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border ${r.badgeClass} text-xs">
+                            <span class="font-bold truncate">${r.icon} ${escapeHtml(s.occupant)}</span>
+                            <span class="shrink-0 text-[10px] font-mono opacity-90">
+                                ${s.isLeader ? '👑 Ketua' : (s.price === 0 ? 'FREE' : `🪙 ${s.price}`)}
+                            </span>
+                        </div>
+                    `;
+                }
+                return `
+                    <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border border-dashed border-slate-700/80 bg-slate-950/40 text-xs text-slate-500">
+                        <span>${r.icon} ${r.short}</span>
+                        <span class="text-[10px] italic">Kosong</span>
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function renderLogs() {
+            const cls = getActiveClass();
+            const container = document.getElementById('auction-log');
+            if (!cls.logs || cls.logs.length === 0) {
+                container.innerHTML = `<div class="text-slate-500 italic">Belum ada aktivitas.</div>`;
+                return;
+            }
+            container.innerHTML = cls.logs.slice(0, 20).map(log => `
+                <div class="flex items-start justify-between gap-2 py-1 border-b border-slate-800/60 last:border-0">
+                    <span class="text-slate-300">${escapeHtml(log.text)}</span>
+                    <span class="text-[10px] font-mono text-slate-500 shrink-0">${log.time}</span>
+                </div>
+            `).join('');
+        }
+
+        // ==========================================
+        // 12. RESULTS EXPORT MODAL
+        // ==========================================
+        function openResultsModal() {
+            const cls = getActiveClass();
+            document.getElementById('results-class-title').textContent = cls.name;
+            const totalAssigned = cls.teams.reduce((acc, t) => acc + 1 + t.members.length, 0);
+            document.getElementById('results-subtitle').textContent = `${cls.teams.length} Kelompok • ${totalAssigned}/${cls.allNames.length} Mahasiswa Terbagi`;
+
+            document.getElementById('results-grid').innerHTML = cls.teams.map(team => {
+                const leaderRoleLabel = team.leaderRole ? ROLES[team.leaderRole].short : 'Ketua Tim';
+                return `
+                    <div class="bg-slate-950/90 border border-slate-800 rounded-2xl p-4">
+                        <div class="flex items-center justify-between mb-2.5 pb-2 border-b border-slate-800">
+                            <span class="font-extrabold text-sm text-cyan-300">Kelompok ${team.id} (${1 + team.members.length} Org)</span>
+                            <span class="text-xs font-mono font-bold text-amber-400">Sisa 🪙 ${team.coins}</span>
+                        </div>
+                        <ul class="space-y-1.5 text-xs">
+                            <li class="flex items-center justify-between gap-2">
+                                <span class="font-bold text-white">👑 ${escapeHtml(team.leader)}</span>
+                                <span class="px-2 py-0.5 rounded bg-amber-500/15 text-amber-300 font-semibold">${leaderRoleLabel}</span>
+                            </li>
+                            ${team.members.map(m => {
+                                const r = ROLES[m.role];
+                                return `
+                                    <li class="flex items-center justify-between gap-2">
+                                        <span class="text-slate-300">• ${escapeHtml(m.name)}</span>
+                                        <span class="px-2 py-0.5 rounded border ${r.badgeClass} text-[11px] font-semibold">${r.short} (${m.price})</span>
+                                    </li>
+                                `;
+                            }).join('')}
+                        </ul>
+                    </div>
+                `;
+            }).join('');
+
+            openModal('modal-results');
+        }
+
+        function copyResultsText() {
+            const cls = getActiveClass();
+            let text = `*HASIL PEMBAGIAN KELOMPOK — ${cls.name.toUpperCase()}*\n\n`;
+            cls.teams.forEach(t => {
+                const lRole = t.leaderRole ? ROLES[t.leaderRole].label : 'Ketua Tim';
+                text += `*Kelompok ${t.id}* (Sisa Koin: ${t.coins})\n`;
+                text += `👑 ${t.leader} — ${lRole}\n`;
+                t.members.forEach(m => {
+                    text += `• ${m.name} — ${ROLES[m.role].label} (${m.price} koin)\n`;
+                });
+                text += `\n`;
+            });
+            copyToClipboard(text, 'Hasil berhasil disalin! Siap ditempel ke WhatsApp.');
+        }
+
+        function downloadResultsCSV() {
+            const cls = getActiveClass();
+            let csv = 'Kelompok,Status,Nama,Role,Harga_Bid,Sisa_Koin_Tim\n';
+            cls.teams.forEach(t => {
+                const lRole = t.leaderRole ? ROLES[t.leaderRole].label : 'Ketua Tim';
+                csv += `${t.id},Ketua,"${t.leader.replace(/"/g, '""')}","${lRole}",0,${t.coins}\n`;
+                t.members.forEach(m => {
+                    csv += `${t.id},Anggota,"${m.name.replace(/"/g, '""')}","${ROLES[m.role].label}",${m.price},${t.coins}\n`;
+                });
+            });
+
+            const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `Hasil_Draft_${cls.name.replace(/\s+/g, '_')}.csv`;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+            showToast('File CSV berhasil diunduh!', 'success');
+        }
+
+        // ==========================================
+        // 13. HELPERS & RENDER ALL
+        // ==========================================
+        function copyToClipboard(text, successMsg) {
+            const tempArea = document.createElement('textarea');
+            tempArea.value = text;
+            tempArea.style.position = 'fixed';
+            tempArea.style.left = '-9999px';
+            document.body.appendChild(tempArea);
+            tempArea.select();
+            try {
+                document.execCommand('copy');
+                showToast(successMsg, 'success');
+            } catch (e) {
+                showToast('Gagal menyalin teks.', 'error');
+            }
+            document.body.removeChild(tempArea);
+        }
+
+        function openModal(id) { document.getElementById(id).classList.remove('hidden'); }
+        function closeModal(id) { document.getElementById(id).classList.add('hidden'); }
+
+        let confirmCallback = null;
+        function showConfirm(title, message, onOk) {
+            document.getElementById('confirm-title').textContent = title;
+            document.getElementById('confirm-message').textContent = message;
+            confirmCallback = onOk;
+            document.getElementById('confirm-ok-btn').onclick = () => {
+                closeModal('modal-confirm');
+                if (confirmCallback) confirmCallback();
+            };
+            openModal('modal-confirm');
+        }
+
+        function showToast(msg, type = 'info') {
+            const container = document.getElementById('toast-container');
+            const colors = {
+                success: 'bg-emerald-950/95 border-emerald-500/50 text-emerald-200',
+                error: 'bg-rose-950/95 border-rose-500/50 text-rose-200',
+                warning: 'bg-amber-950/95 border-amber-500/50 text-amber-200',
+                info: 'bg-slate-900/95 border-cyan-500/40 text-cyan-100'
+            };
+            const el = document.createElement('div');
+            el.className = `pointer-events-auto px-4 py-3 rounded-xl border shadow-xl text-xs sm:text-sm font-semibold animate-pop max-w-xs ${colors[type] || colors.info}`;
+            el.textContent = msg;
+            container.appendChild(el);
+            setTimeout(() => {
+                el.style.opacity = '0';
+                el.style.transition = 'opacity 0.25s ease';
+                setTimeout(() => el.remove(), 250);
+            }, 3000);
+        }
+
+        function escapeHtml(str) {
+            return String(str).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+        }
+        function escapeJs(str) {
+            return String(str).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+        }
+        function getInitials(name) {
+            const parts = name.trim().split(/\s+/);
+            return parts.length === 1 ? parts[0].substring(0, 2).toUpperCase() : (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
+        }
+        function getShortName(name) {
+            const parts = name.trim().split(/\s+/);
+            return parts.length > 2 ? `${parts[0]} ${parts[1]}` : name;
+        }
+        function getTimeStr() {
+            return new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+        }
+
+        function renderAll() {
+            renderHeader();
+            const isHost = appState.userRole === 'host';
+            const isSetup = isHost && appState.viewMode === 'setup';
+            const isAuction = isHost && appState.viewMode === 'auction';
+
+            document.getElementById('view-setup').classList.toggle('hidden', !isSetup);
+            document.getElementById('view-auction').classList.toggle('hidden', !isAuction);
+            document.getElementById('view-leader').classList.toggle('hidden', isHost);
+
+            if (isSetup) renderSetup();
+            else if (isAuction) renderAuction();
+            else renderLeaderView();
+        }
+
+        // Expose functions to global window for inline onclick handlers
+        Object.assign(window, {
+            switchUserRole, switchClass, toggleViewMode, toggleSound,
+            updateStartingCoins, handleNamesInput, loadDefaultClass1, clearNames,
+            toggleLeader, autoPickLeaders, clearAllLeaders, toggleExtraSlotLeader,
+            openPasteLeadersModal, applyPastedLeaders, confirmResetClass, renderLeaderSelector,
+            resumeExistingDraft, startNewDraft, copyRoomCode,
+            undoLastAction, selectPickingTeam, togglePickCandidate, clearRoundPicks,
+            processRoundPicks, advanceToNextPhase, setBidIncrement, placeQuickBid,
+            placeManualBid, finalizeAuctionSold, setLeaderRole,
+            toggleTimer, resetTimer,
+            joinRoomAsLeader, claimLeaderTeam, leaveLeaderRoom,
+            playerTogglePick, playerPlaceBid, playerPlaceCustomBid,
+            openResultsModal, copyResultsText, downloadResultsCSV,
+            openModal, closeModal
+        });
+
+        window.onload = async function () {
+            renderAll();
+            await initRealtimeBackend();
+        };
+    </script>
+</body>
+</html>

@@ -1,0 +1,14 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Room draft publik untuk interaksi real-time antara Host (Dosen) dan Ketua Tim
+    match /artifacts/{appId}/public/data/draft_rooms/{roomCode} {
+      allow read, write: if request.auth != null;
+    }
+
+    // Penyimpanan konfigurasi kelas pribadi milik masing-masing Host
+    match /artifacts/{appId}/users/{userId}/draft_host_state/{docId} {
+      allow read, write: if request.auth != null && request.auth.uid == userId;
+    }
+  }
+}
